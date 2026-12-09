@@ -33,7 +33,7 @@ func _run() -> void:
 	var ai_id: int = int(ai.get("peer_id", 0))
 	if not _expect(ai_id < -1, "AI seat ID cannot collide with a human peer"):
 		return
-	server._on_peer_disconnected(11)
+	server.handle_peer_disconnected(11)
 	if not _expect(int(server.get_lobby_snapshot().get("host_peer_id", -1)) == 22, "Host passes to next connected human"):
 		return
 	var removed: Dictionary = server.register_remove_ai_player(22, ai_id)

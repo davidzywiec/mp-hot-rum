@@ -3,6 +3,11 @@ extends Resource
 class_name Player
 
 var peer_id: int = 0
+var connection_peer_id: int = 0
+var is_connected: bool = true
+var ai_controlled: bool = false
+var ai_control_difficulty: String = "Easy"
+var reconnect_token: String = ""
 var name: String
 var ready: bool = false
 var is_ai: bool = false
@@ -30,7 +35,9 @@ func to_public_dict() -> Dictionary:
 		"name": name,
 		"ready": ready,
 		"is_ai": is_ai,
-		"difficulty": difficulty,
+		"is_connected": is_connected,
+		"ai_controlled": ai_controlled,
+		"difficulty": ai_control_difficulty if ai_controlled else difficulty,
 		"current_phase": current_phase,
 		"score": score
 	}

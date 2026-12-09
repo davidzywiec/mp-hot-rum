@@ -50,8 +50,29 @@ func _run() -> bool:
 		return _fail("Expected round_number to advance to 2 after Next Round.")
 	if _hand_size(1) != 4 or _hand_size(2) != 4:
 		return _fail("Expected next round cards to be dealt after Next Round.")
+	if not _disconnected_players_do_not_block_next_round():
+		return false
 
 	print("[ROUND_SUMMARY_GATE_TEST][PASS]")
+	return true
+
+func _disconnected_players_do_not_block_next_round() -> bool:
+	_setup_round_state()
+	game_manager.complete_current_round(2)
+	var server_handler: Node = _build_server_handler()
+	if server_handler == null:
+		return _fail("Expected a server handler for disconnected-player summary flow.")
+	server_handler.game_started = true
+	var seat_ids: Array[int] = [1, 2]
+	server_handler.roster_order = seat_ids.duplicate()
+	server_handler.human_join_order = seat_ids.duplicate()
+	server_handler.connection_peer_to_seat = {1: 1, 2: 2}
+	server_handler.handle_peer_disconnected(1)
+	if game_manager.round_summary_pending != true:
+		return _fail("Expected the connected human to keep the Round summary pending after the first disconnect.")
+	server_handler.handle_peer_disconnected(2)
+	if game_manager.round_summary_pending == true or int(game_manager.round_number) != 2:
+		return _fail("Expected AI-controlled disconnected seats to auto-confirm and advance without waiting.")
 	return true
 
 func _build_server_handler() -> Node:

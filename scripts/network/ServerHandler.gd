@@ -33,6 +33,7 @@ func _log_err(msg: String) -> void:
 
 # Player registry and ready-tracking
 var players: Dictionary = {} # key: player_name, value: Player
+var connection_peer_to_seat: Dictionary = {} # key: connected ENet peer ID, value: stable Game seat ID
 var ready_players: Dictionary = {}
 var game_manager: Node = null
 var turn_flow: RefCounted = null
@@ -88,7 +89,7 @@ func start():
 	# Set this peer as the multiplayer authority
 	multiplayer.multiplayer_peer = peer
 	multiplayer.peer_connected.connect(_on_peer_connected)
-	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	multiplayer.peer_disconnected.connect(handle_peer_disconnected)
 	_bind_game_manager()
 
 	_log("Server successfully started on port %d" % PORT)
@@ -118,24 +119,77 @@ func _on_peer_connected(peer_id: int) -> void:
 	# Defer actual registration until username is received
 
 # Called externally when the client sends their username
-func register_player(new_player_info: String, peer_id: int) -> Dictionary:
+func register_player(new_player_info: String, peer_id: int, reconnect_token: String = "") -> Dictionary:
+	if connection_peer_to_seat.has(peer_id):
+		var connected_seat_id: int = int(connection_peer_to_seat[peer_id])
+		if players.has(connected_seat_id):
+			return _registration_result(players[connected_seat_id] as Player, false)
+	if not reconnect_token.is_empty() and game_started:
+		return _reconnect_player(peer_id, reconnect_token)
 	_log("Server registering: %s" % new_player_info)
 	if players.has(peer_id):
-		return {"ok": true, "peer_id": peer_id}
+		var existing_player: Player = players[peer_id] as Player
+		if existing_player.is_connected and existing_player.connection_peer_id == peer_id:
+			return _registration_result(existing_player, false)
+		return {"ok": false, "reason": "Reconnect token required"}
 	if roster_locked:
 		return {"ok": false, "reason": "Game roster locked"}
 	if players.size() >= MAX_CONNECTIONS:
 		return {"ok": false, "reason": "Lobby full"}
 	var player: Player = Player.new()
 	player.peer_id = peer_id
+	player.connection_peer_id = peer_id
 	player.name = new_player_info
+	player.reconnect_token = _generate_reconnect_token()
 	players[peer_id] = player
+	connection_peer_to_seat[peer_id] = peer_id
 	roster_order.append(peer_id)
 	human_join_order.append(peer_id)
 	_log("%s has joined the game!" % new_player_info)
 	SignalManager.player_connected.emit(new_player_info)
 	_refresh_roster()
-	return {"ok": true, "peer_id": peer_id}
+	return _registration_result(player, false)
+
+func _registration_result(player: Player, reconnected: bool) -> Dictionary:
+	return {
+		"ok": true,
+		"peer_id": player.peer_id,
+		"seat_peer_id": player.peer_id,
+		"connection_peer_id": player.connection_peer_id,
+		"reconnect_token": player.reconnect_token,
+		"reconnected": reconnected
+	}
+
+func _generate_reconnect_token() -> String:
+	var crypto: Crypto = Crypto.new()
+	return crypto.generate_random_bytes(32).hex_encode()
+
+func seat_peer_id_for_connection(connection_peer_id: int) -> int:
+	return int(connection_peer_to_seat.get(connection_peer_id, -1))
+
+func _reconnect_player(connection_peer_id: int, reconnect_token: String) -> Dictionary:
+	if not game_started or (game_manager != null and game_manager.game_over):
+		return {"ok": false, "reason": "Reconnect token is no longer valid"}
+	for raw_seat_id in players.keys():
+		var seat_id: int = int(raw_seat_id)
+		var player: Player = players[seat_id] as Player
+		if player.is_ai or player.is_connected or player.reconnect_token != reconnect_token:
+			continue
+		player.is_connected = true
+		player.connection_peer_id = connection_peer_id
+		player.ai_controlled = false
+		player.reconnect_token = _generate_reconnect_token()
+		connection_peer_to_seat[connection_peer_id] = seat_id
+		return _registration_result(player, true)
+	return {"ok": false, "reason": "Reconnect token is invalid or already used"}
+
+func send_reconnected_game_state(seat_id: int) -> void:
+	if not players.has(seat_id):
+		return
+	_broadcast_player_state()
+	_broadcast_game_state()
+	_send_private_hand_to_peer(seat_id)
+	_broadcast_host_if_changed()
 
 func register_add_ai_player(requesting_peer_id: int, difficulty: String) -> Dictionary:
 	var gate: Dictionary = _validate_host_roster_edit(requesting_peer_id)
@@ -200,7 +254,7 @@ func get_ai_observation(ai_peer_id: int) -> Dictionary:
 	if game_manager == null or not players.has(ai_peer_id):
 		return {}
 	var player: Player = players[ai_peer_id] as Player
-	if player == null or not player.is_ai:
+	if player == null or not _is_ai_controlled(player):
 		return {}
 	var deck_count: int = 0
 	if game_manager.deck != null:
@@ -210,7 +264,7 @@ func get_ai_observation(ai_peer_id: int) -> Dictionary:
 		point_values[number] = game_manager.card_point_rules.get_points_for_number(number) if game_manager.card_point_rules != null else (15 if number == 1 else (20 if number == 2 else (5 if number <= 9 else 10)))
 	var observation: Dictionary = {
 		"peer_id": ai_peer_id,
-		"difficulty": player.difficulty,
+		"difficulty": player.ai_control_difficulty if player.ai_controlled else player.difficulty,
 		"own_hand": game_manager.serialize_hand_for_peer(ai_peer_id),
 		"round_number": game_manager.round_number,
 		"round_requirement": game_manager.serialize_current_round_requirement(),
@@ -289,13 +343,16 @@ func _ai_actor_peer_id() -> int:
 		return -1
 	if game_manager.claim_window_active:
 		var offered_peer_id: int = _current_claim_offer_peer_id()
-		if players.has(offered_peer_id) and (players[offered_peer_id] as Player).is_ai:
+		if players.has(offered_peer_id) and _is_ai_controlled(players[offered_peer_id] as Player):
 			return offered_peer_id
 		return -1
 	var current_peer_id: int = game_manager.get_current_player_peer_id()
-	if players.has(current_peer_id) and (players[current_peer_id] as Player).is_ai:
+	if players.has(current_peer_id) and _is_ai_controlled(players[current_peer_id] as Player):
 		return current_peer_id
 	return -1
+
+func _is_ai_controlled(player: Player) -> bool:
+	return player.is_ai or player.ai_controlled
 
 func _schedule_ai_action() -> void:
 	if ai_action_pending or not game_started or game_manager == null:
@@ -309,7 +366,10 @@ func _schedule_ai_action() -> void:
 	var timer: SceneTreeTimer = get_tree().create_timer(ai_action_delay_seconds, false)
 	timer.timeout.connect(func() -> void:
 		ai_action_pending = false
-		if not game_started or _ai_actor_peer_id() != scheduled_peer_id:
+		if not game_started:
+			return
+		if _ai_actor_peer_id() != scheduled_peer_id:
+			_schedule_ai_action()
 			return
 		var result: Dictionary = step_ai()
 		if not bool(result.get("ok", false)):
@@ -347,7 +407,7 @@ func register_play_again_vote(peer_id: int, wants_play_again: bool = true) -> vo
 	if not players.has(peer_id):
 		_log_err("Ignoring play-again vote from unknown peer %s." % str(peer_id))
 		return
-	if (players[peer_id] as Player).is_ai:
+	if _is_ai_controlled(players[peer_id] as Player):
 		return
 	if not game_manager.game_over:
 		_log("Ignoring play-again vote from %s: game is not over." % str(peer_id))
@@ -371,7 +431,7 @@ func register_next_round(peer_id: int) -> void:
 	if not players.has(peer_id):
 		_log_err("Ignoring next-round request from unknown peer %s." % str(peer_id))
 		return
-	if (players[peer_id] as Player).is_ai:
+	if _is_ai_controlled(players[peer_id] as Player):
 		return
 	if not game_manager.round_summary_pending:
 		_log("Ignoring next-round request from %s: no round summary is pending." % str(peer_id))
@@ -412,6 +472,8 @@ func register_debug_end_game(peer_id: int) -> void:
 		_log("Ignoring debug end-game request from %s: game is already over." % str(peer_id))
 		return
 	var completion: Dictionary = game_manager.force_end_game(peer_id, true)
+	if game_manager.game_over:
+		_expire_reconnect_tokens()
 	var winner_ids: Array = completion.get("winner_peer_ids", [])
 	var winner_names: String = _winner_names_text(winner_ids)
 	_log("Debug end-game requested by peer %s. Winner(s): %s" % [str(peer_id), winner_names])
@@ -617,17 +679,27 @@ func register_claim_pile(peer_id: int) -> void:
 	_apply_turn_flow_result(result)
 
 # Called when a player disconnects
-func _on_peer_disconnected(peer_id: int) -> void:
+func handle_peer_disconnected(peer_id: int) -> void:
 	_log("Peer %d disconnected." % peer_id)
-	# Optional: implement disconnection cleanup if you store peer_id -> name mapping
-	players.erase(peer_id)
-	roster_order.erase(peer_id)
-	human_join_order.erase(peer_id)
-	ready_players.erase(peer_id)
-	play_again_votes.erase(peer_id)
-	next_round_votes.erase(peer_id)
-	if game_manager != null:
-		game_manager.load_players(players)
+	var seat_id: int = seat_peer_id_for_connection(peer_id)
+	connection_peer_to_seat.erase(peer_id)
+	if not players.has(seat_id):
+		return
+	var player: Player = players[seat_id] as Player
+	player.is_connected = false
+	player.connection_peer_id = -1
+	ready_players.erase(seat_id)
+	play_again_votes.erase(seat_id)
+	next_round_votes.erase(seat_id)
+	if game_started:
+		player.ai_controlled = true
+		player.ai_control_difficulty = "Easy"
+	else:
+		players.erase(seat_id)
+		roster_order.erase(seat_id)
+		human_join_order.erase(seat_id)
+		if game_manager != null:
+			game_manager.load_players(players)
 	if players.is_empty():
 		_end_game_session("All players left the match.")
 		return
@@ -640,7 +712,7 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	if game_manager != null and game_manager.round_summary_pending:
 		game_manager.round_summary_continue_peer_ids = _next_round_vote_peer_ids()
 		if _all_connected_players_voted_next_round():
-			register_next_round(_current_host_peer_id())
+			_advance_round_after_confirmations()
 			return
 	_broadcast_player_state()
 	_broadcast_game_state()
@@ -648,14 +720,12 @@ func _on_peer_disconnected(peer_id: int) -> void:
 
 func _current_host_peer_id() -> int:
 	for peer_id in human_join_order:
-		if players.has(peer_id):
+		if players.has(peer_id) and (players[peer_id] as Player).is_connected:
 			return peer_id
 	return -1
 
 func _broadcast_host_if_changed() -> void:
 	var host: int = _current_host_peer_id()
-	if host == -1:
-		return
 	Game_State_Manager.send_host(host)
 
 # Sync player state to all connected clients
@@ -808,6 +878,7 @@ func start_game(ruleset_path: String = "res://data/rulesets/default_ruleset.json
 		return
 	play_again_votes.clear()
 	next_round_votes.clear()
+	_issue_missing_reconnect_tokens()
 	game_started = true
 	roster_locked = true
 	_log("Server loading players into game.")
@@ -828,24 +899,51 @@ func _send_private_hands() -> void:
 		_log("Sending private hand to peer %s with %d cards." % [str(pid), hand_data.size()])
 		_send_private_hand_to_peer(int(pid))
 
+func _issue_missing_reconnect_tokens() -> void:
+	for raw_seat_id in players.keys():
+		var seat_id: int = int(raw_seat_id)
+		var player: Player = players[seat_id] as Player
+		if player.is_ai or not player.is_connected:
+			continue
+		if player.reconnect_token.is_empty():
+			player.reconnect_token = _generate_reconnect_token()
+		if player.is_connected and multiplayer.multiplayer_peer != null and multiplayer.get_peers().has(player.connection_peer_id):
+			Game_State_Manager.send_reconnect_token(player.connection_peer_id, seat_id, player.reconnect_token)
+
+func _expire_reconnect_tokens() -> void:
+	for raw_seat_id in players.keys():
+		var seat_id: int = int(raw_seat_id)
+		var player: Player = players[seat_id] as Player
+		player.reconnect_token = ""
+		if player.is_connected and multiplayer.multiplayer_peer != null and multiplayer.get_peers().has(player.connection_peer_id):
+			Game_State_Manager.send_reconnect_token(player.connection_peer_id, seat_id, "")
+
 func _send_private_hand_to_peer(peer_id: int) -> void:
 	if game_manager == null:
 		return
 	var hand_data: Array = game_manager.serialize_hand_for_peer(peer_id)
-	if multiplayer.get_unique_id() == peer_id:
+	var player: Player = players.get(peer_id) as Player
+	if player == null or not player.is_connected:
+		return
+	var connection_peer_id: int = player.connection_peer_id
+	if multiplayer.get_unique_id() == connection_peer_id:
 		Game_State_Manager.receive_private_hand(hand_data)
-	elif multiplayer.multiplayer_peer != null and multiplayer.get_peers().has(peer_id):
-		Game_State_Manager.rpc_id(peer_id, "receive_private_hand", hand_data)
+	elif multiplayer.multiplayer_peer != null and multiplayer.get_peers().has(connection_peer_id):
+		Game_State_Manager.rpc_id(connection_peer_id, "receive_private_hand", hand_data)
 	_send_private_put_down_buffer_to_peer(peer_id)
 
 func _send_private_put_down_buffer_to_peer(peer_id: int) -> void:
 	if game_manager == null:
 		return
 	var staged_cards_data: Array = game_manager.get_put_down_buffer_for_peer(peer_id)
-	if multiplayer.get_unique_id() == peer_id:
+	var player: Player = players.get(peer_id) as Player
+	if player == null or not player.is_connected:
+		return
+	var connection_peer_id: int = player.connection_peer_id
+	if multiplayer.get_unique_id() == connection_peer_id:
 		Game_State_Manager.receive_private_put_down_buffer(staged_cards_data)
-	elif multiplayer.multiplayer_peer != null and multiplayer.get_peers().has(peer_id):
-		Game_State_Manager.send_private_put_down_buffer(peer_id, staged_cards_data)
+	elif multiplayer.multiplayer_peer != null and multiplayer.get_peers().has(connection_peer_id):
+		Game_State_Manager.send_private_put_down_buffer(connection_peer_id, staged_cards_data)
 
 func _reject_put_down(peer_id: int, reason: String) -> void:
 	_log("Put-down rejected for %s: %s" % [str(peer_id), reason])
@@ -867,6 +965,7 @@ func _handle_round_finished(finishing_peer_id: int, finish_message: String) -> v
 	if not score_log.is_empty():
 		_log(score_log)
 	if game_finished:
+		_expire_reconnect_tokens()
 		var winner_ids: Array = game_manager.get_winning_peer_ids()
 		var winner_names: String = _winner_names_text(winner_ids)
 		_log("Game complete at round %d/%d. Winner(s): %s" % [completed_round, max_rounds, winner_names])
@@ -887,7 +986,7 @@ func _next_round_vote_peer_ids() -> Array:
 	if game_manager != null and game_manager.round_summary_pending:
 		for raw_peer_id in players.keys():
 			var ai_peer_id: int = int(raw_peer_id)
-			if (players[ai_peer_id] as Player).is_ai:
+			if _is_ai_controlled(players[ai_peer_id] as Player):
 				vote_ids.append(ai_peer_id)
 	for raw_peer_id in next_round_votes.keys():
 		var peer_id: int = int(raw_peer_id)
@@ -901,7 +1000,8 @@ func _all_connected_players_voted_next_round() -> bool:
 		return false
 	for raw_peer_id in players.keys():
 		var peer_id: int = int(raw_peer_id)
-		if (players[peer_id] as Player).is_ai:
+		var player: Player = players[peer_id] as Player
+		if _is_ai_controlled(player) or not player.is_connected:
 			continue
 		if not next_round_votes.has(peer_id):
 			return false
@@ -946,7 +1046,8 @@ func _all_connected_players_voted_play_again() -> bool:
 	var human_count: int = 0
 	for raw_peer_id in players.keys():
 		var peer_id: int = int(raw_peer_id)
-		if (players[peer_id] as Player).is_ai:
+		var player: Player = players[peer_id] as Player
+		if _is_ai_controlled(player) or not player.is_connected:
 			continue
 		human_count += 1
 		if not play_again_votes.has(peer_id):
@@ -975,7 +1076,7 @@ func _restart_game_from_play_again_votes() -> void:
 	for raw_peer_id in players.keys():
 		var peer_id: int = int(raw_peer_id)
 		if players.has(peer_id) and players[peer_id] is Player:
-			(players[peer_id] as Player).ready = (players[peer_id] as Player).is_ai
+			(players[peer_id] as Player).ready = _is_ai_controlled(players[peer_id] as Player)
 	_broadcast_player_state()
 	start_game()
 
@@ -985,6 +1086,7 @@ func _end_game_session(reason: String) -> void:
 	play_again_votes.clear()
 	next_round_votes.clear()
 	ready_players.clear()
+	_expire_reconnect_tokens()
 	game_started = false
 	roster_locked = false
 	if turn_flow != null:
@@ -1000,10 +1102,23 @@ func _return_to_lobby_with_connected_players(reason: String) -> void:
 	ready_players.clear()
 	game_started = false
 	roster_locked = false
+	for raw_seat_id in players.keys():
+		var seat_id: int = int(raw_seat_id)
+		var player: Player = players[seat_id] as Player
+		if not player.is_connected and not player.is_ai:
+			players.erase(seat_id)
+			roster_order.erase(seat_id)
+			human_join_order.erase(seat_id)
+	connection_peer_to_seat.clear()
+	for raw_seat_id in players.keys():
+		var seat_id: int = int(raw_seat_id)
+		var player: Player = players[seat_id] as Player
+		if player.is_connected:
+			connection_peer_to_seat[player.connection_peer_id] = seat_id
 	for raw_peer_id in players.keys():
 		var peer_id: int = int(raw_peer_id)
 		if players.has(peer_id) and players[peer_id] is Player:
-			(players[peer_id] as Player).ready = (players[peer_id] as Player).is_ai
+			(players[peer_id] as Player).ready = _is_ai_controlled(players[peer_id] as Player)
 	if game_manager != null:
 		game_manager.end_game_session()
 		game_manager.load_players(players)

@@ -235,7 +235,7 @@ func _render_local_hand() -> void:
 	_clear_selected_cards(false)
 	for child in hand_container.get_children():
 		child.queue_free()
-	var my_peer_id: int = multiplayer.get_unique_id()
+	var my_peer_id: int = Network_Manager.get_local_player_seat_id()
 	if not GameManager.player_hands.has(my_peer_id):
 		if hand_title != null:
 			hand_title.text = "Your Hand"
@@ -592,7 +592,7 @@ func _move_placeholder_to_mouse(mouse_global_x: float) -> void:
 func _apply_hand_order_to_game_state() -> void:
 	if hand_container == null:
 		return
-	var my_peer_id: int = multiplayer.get_unique_id()
+	var my_peer_id: int = Network_Manager.get_local_player_seat_id()
 	if not GameManager.player_hands.has(my_peer_id):
 		return
 	var reordered_cards: Array[Card] = []
@@ -846,7 +846,7 @@ func _build_round_rules_text() -> String:
 	var runs4_required: int = int(requirement.get("runs_of_4", 0))
 	var runs7_required: int = int(requirement.get("runs_of_7", 0))
 	var all_cards_required: bool = bool(requirement.get("all_cards", false))
-	var local_peer_id: int = multiplayer.get_unique_id()
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 	var progress: Dictionary = GameManager.get_put_down_progress_for_peer(local_peer_id)
 	var set_numbers: Array[int] = _variant_to_int_array(progress.get("set_numbers", []))
 	var run4_suits: Array[int] = _variant_to_int_array(progress.get("run4_suits", []))
@@ -983,7 +983,7 @@ func _update_play_again_votes_from_state(state: Dictionary) -> void:
 		_play_again_vote_peer_ids.append(int(raw_peer_id))
 
 func _local_has_play_again_vote() -> bool:
-	var local_peer_id: int = multiplayer.get_unique_id()
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 	if local_peer_id <= 0:
 		return false
 	return _play_again_vote_peer_ids.has(local_peer_id)
@@ -998,7 +998,7 @@ func _update_next_round_votes_from_state(state: Dictionary) -> void:
 		_next_round_vote_peer_ids.append(int(raw_peer_id))
 
 func _local_has_next_round_vote() -> bool:
-	var local_peer_id: int = multiplayer.get_unique_id()
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 	if local_peer_id <= 0:
 		return false
 	return _next_round_vote_peer_ids.has(local_peer_id)
@@ -1065,7 +1065,7 @@ func _update_round_summary_overlay() -> void:
 
 	var rows: Array = _sorted_round_summary_rows(summary)
 	_update_round_summary_leader(rows)
-	var next_signature: String = _round_summary_signature_for_rows(completed_round, rows, multiplayer.get_unique_id(), vote_count, local_voted)
+	var next_signature: String = _round_summary_signature_for_rows(completed_round, rows, Network_Manager.get_local_player_seat_id(), vote_count, local_voted)
 	if next_signature == _round_summary_signature:
 		return
 	_round_summary_signature = next_signature
@@ -1074,7 +1074,7 @@ func _update_round_summary_overlay() -> void:
 	for raw_row in rows:
 		if typeof(raw_row) != TYPE_DICTIONARY:
 			continue
-		round_summary_rows.add_child(_build_round_summary_row(raw_row as Dictionary, multiplayer.get_unique_id()))
+		round_summary_rows.add_child(_build_round_summary_row(raw_row as Dictionary, Network_Manager.get_local_player_seat_id()))
 
 func _sorted_round_summary_rows(summary: Dictionary) -> Array:
 	var rows: Array = []
@@ -1191,7 +1191,7 @@ func _can_local_put_down() -> bool:
 		return false
 	if GameManager.turn_discard_completed:
 		return false
-	var local_peer_id: int = multiplayer.get_unique_id()
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 	return not GameManager.has_player_put_down(local_peer_id)
 
 func _can_local_add_to_meld_state() -> bool:
@@ -1205,7 +1205,7 @@ func _can_local_add_to_meld_state() -> bool:
 		return false
 	if GameManager.turn_discard_completed:
 		return false
-	var local_peer_id: int = multiplayer.get_unique_id()
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 	return GameManager.has_player_put_down(local_peer_id)
 
 func _can_local_select_cards() -> bool:
@@ -1225,7 +1225,7 @@ func _can_local_discard_card() -> bool:
 func _is_local_players_turn() -> bool:
 	if _round_interactions_blocked():
 		return false
-	var local_peer_id: int = multiplayer.get_unique_id()
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 	if local_peer_id <= 0:
 		return false
 	var current_turn_peer_id: int = GameManager.get_current_player_peer_id()
@@ -1238,7 +1238,7 @@ func _can_local_claim_pile() -> bool:
 		return false
 	if not GameManager.claim_window_active:
 		return false
-	return _is_local_peer_eligible_for_claim_offer() and GameManager.claim_offer_peer_id == multiplayer.get_unique_id()
+	return _is_local_peer_eligible_for_claim_offer() and GameManager.claim_offer_peer_id == Network_Manager.get_local_player_seat_id()
 
 func _can_local_pass_claim_offer() -> bool:
 	if _round_interactions_blocked():
@@ -1247,10 +1247,10 @@ func _can_local_pass_claim_offer() -> bool:
 		return false
 	if not GameManager.claim_window_active:
 		return false
-	return _is_local_peer_eligible_for_claim_offer() and GameManager.claim_offer_peer_id == multiplayer.get_unique_id()
+	return _is_local_peer_eligible_for_claim_offer() and GameManager.claim_offer_peer_id == Network_Manager.get_local_player_seat_id()
 
 func _is_local_peer_eligible_for_claim_offer() -> bool:
-	var local_peer_id: int = multiplayer.get_unique_id()
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 	if local_peer_id <= 0:
 		return false
 	if GameManager.claim_opened_by_peer_id == local_peer_id:
@@ -1344,7 +1344,7 @@ func _on_draw_deck_pressed() -> void:
 		return
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_draw_from_deck(local_peer_id)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1355,7 +1355,7 @@ func _on_take_pile_pressed() -> void:
 		return
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_take_from_pile(local_peer_id)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1366,10 +1366,10 @@ func _on_pass_pile_pressed() -> void:
 		_update_action_buttons_state()
 		return
 	_local_claim_offer_passed = true
-	_mark_claim_window_passed(multiplayer.get_unique_id())
+	_mark_claim_window_passed(Network_Manager.get_local_player_seat_id())
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_pass_pile(local_peer_id)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1388,7 +1388,7 @@ func _request_discard_card(card_view: CardView) -> void:
 	var card_dict: Dictionary = card_data.to_dict()
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_discard_card(local_peer_id, card_dict)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1409,7 +1409,7 @@ func _on_discard_selected_pressed() -> void:
 	var card_dict: Dictionary = card_variant
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_discard_card(local_peer_id, card_dict)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1428,7 +1428,7 @@ func _on_put_down_pressed() -> void:
 		return
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_put_down(local_peer_id, payload)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1443,7 +1443,7 @@ func _on_claim_pile_pressed() -> void:
 		claim_pile_button.disabled = true
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_claim_pile(local_peer_id)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1474,7 +1474,7 @@ func _on_debug_end_game_pressed() -> void:
 		debug_end_game_button.disabled = true
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_debug_end_game(local_peer_id)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1488,7 +1488,7 @@ func _on_play_again_game_pressed() -> void:
 		play_again_game_button.disabled = true
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_play_again_vote(local_peer_id, true)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1506,7 +1506,7 @@ func _on_next_round_pressed() -> void:
 		next_round_button.disabled = true
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_next_round(local_peer_id)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1697,7 +1697,7 @@ func _refresh_score_sheet_popup() -> void:
 	for raw_row in rows:
 		if typeof(raw_row) != TYPE_DICTIONARY:
 			continue
-		_score_sheet_rows.add_child(_build_round_summary_row(raw_row as Dictionary, multiplayer.get_unique_id()))
+		_score_sheet_rows.add_child(_build_round_summary_row(raw_row as Dictionary, Network_Manager.get_local_player_seat_id()))
 
 func _refresh_meld_board() -> void:
 	if _meld_board_list == null:
@@ -1788,7 +1788,7 @@ func _meld_cards_text(meld_data: Dictionary) -> String:
 	return out
 
 func _can_local_add_to_meld(meld_data: Dictionary) -> bool:
-	var local_peer_id: int = multiplayer.get_unique_id()
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 	if local_peer_id <= 0:
 		return false
 	var meld_id: int = int(meld_data.get("meld_id", -1))
@@ -1810,7 +1810,7 @@ func _on_add_selected_to_meld_pressed(meld_id: int) -> void:
 	var card_dict: Dictionary = card_variant
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = multiplayer.get_unique_id()
+			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 			(Network_Manager.handler as ServerHandler).register_add_to_meld(local_peer_id, meld_id, card_dict)
 	else:
 		if multiplayer.multiplayer_peer != null:
@@ -1838,7 +1838,7 @@ func _update_claim_status_label() -> void:
 			return
 		if _can_local_put_down():
 			var requirement: Dictionary = GameManager.get_current_round_requirement_dict()
-			var progress: Dictionary = GameManager.get_put_down_progress_for_peer(multiplayer.get_unique_id())
+			var progress: Dictionary = GameManager.get_put_down_progress_for_peer(Network_Manager.get_local_player_seat_id())
 			var required_slots: int = int(requirement.get("sets_of_3", 0)) + int(requirement.get("runs_of_4", 0)) + int(requirement.get("runs_of_7", 0))
 			var filled_slots: int = int(progress.get("sets_done", 0)) + int(progress.get("runs4_done", 0)) + int(progress.get("runs7_done", 0))
 			var selected_count: int = _selected_cards_payload().size()
@@ -1850,7 +1850,7 @@ func _update_claim_status_label() -> void:
 					required_slots
 				]
 		elif _can_local_discard_card():
-			if GameManager.has_player_put_down(multiplayer.get_unique_id()):
+			if GameManager.has_player_put_down(Network_Manager.get_local_player_seat_id()):
 				claim_status_label.text = "Select 1 card, then press Discard Sel. You can also add to melds."
 			else:
 				claim_status_label.text = "Select 1 card, then press Discard Sel."
@@ -2121,9 +2121,12 @@ func _player_name_from_peer_id(peer_id: int) -> String:
 	if GameManager.players.has(peer_id):
 		var player_data: Variant = GameManager.players[peer_id]
 		if player_data is Player:
-			return (player_data as Player).name
+			var player: Player = player_data as Player
+			return "%s (AI)" % player.name if player.ai_controlled else player.name
 		if typeof(player_data) == TYPE_DICTIONARY and player_data.has("name"):
-			return str(player_data["name"])
+			var player_dict: Dictionary = player_data
+			var player_name: String = str(player_dict["name"])
+			return "%s (AI)" % player_name if bool(player_dict.get("ai_controlled", false)) else player_name
 	return "Player %s" % str(peer_id)
 
 func _player_score_from_peer_id(peer_id: int) -> int:
@@ -2179,7 +2182,7 @@ func _suit_text(suit: int) -> String:
 func _debug_turn_state(context: String) -> void:
 	if not TURN_DEBUG:
 		return
-	var local_peer_id: int = multiplayer.get_unique_id()
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 	var current_turn_peer_id: int = GameManager.get_current_player_peer_id()
 	var current_idx: int = int(GameManager.current_player_index)
 	var order_size: int = int(GameManager.player_order.size())

@@ -6,6 +6,10 @@ class_name NetworkManager
 
 # Holds the current network role handler (e.g., server, client, host)
 var handler: Node = null
+var reconnect_token: String = ""
+var local_player_seat_id: int = -1
+var local_player_name: String = ""
+var last_server_address: String = ""
 
 func _ready() -> void:
 	if Engine.is_editor_hint():
@@ -36,18 +40,30 @@ func start_server():
 	handler.start()
 
 func join_server(address: String):
+	last_server_address = address
+	if handler is ClientHandler:
+		handler.queue_free()
 	handler = ClientHandler.new()
 	add_child(handler)
 	handler.start(address)
 	
 @rpc("any_peer")
-func register_player(player_name: String, peer_id : int):
+func register_player(player_name: String, peer_id: int, player_reconnect_token: String = ""):
 	if handler is ServerHandler:
 		var sender_peer_id: int = multiplayer.get_remote_sender_id()
 		if sender_peer_id != peer_id:
 			return
-		var result: Dictionary = handler.register_player(player_name, sender_peer_id)
-		Game_State_Manager.send_lobby_admission_result(sender_peer_id, bool(result.get("ok", false)), str(result.get("reason", "")))
+		var result: Dictionary = handler.register_player(player_name, sender_peer_id, player_reconnect_token)
+		Game_State_Manager.send_lobby_admission_result(
+			sender_peer_id,
+			bool(result.get("ok", false)),
+			str(result.get("reason", "")),
+			int(result.get("seat_peer_id", -1)),
+			str(result.get("reconnect_token", "")),
+			bool(result.get("reconnected", false))
+		)
+		if bool(result.get("ok", false)) and bool(result.get("reconnected", false)):
+			handler.send_reconnected_game_state(int(result.get("seat_peer_id", -1)))
 		if not bool(result.get("ok", false)):
 			var rejected_peer_id: int = sender_peer_id
 			var timer: SceneTreeTimer = get_tree().create_timer(0.4)
@@ -56,17 +72,29 @@ func register_player(player_name: String, peer_id : int):
 					multiplayer.multiplayer_peer.disconnect_peer(rejected_peer_id)
 			)
 
+func get_local_player_seat_id() -> int:
+	if local_player_seat_id > 0:
+		return local_player_seat_id
+	return multiplayer.get_unique_id()
+
+func _server_sender_seat_id() -> int:
+	if not (handler is ServerHandler):
+		return -1
+	return handler.seat_peer_id_for_connection(multiplayer.get_remote_sender_id())
+
 @rpc("any_peer")
 func register_ready_flag(peer_id: int, ready_flag: bool):
 	if handler is ServerHandler:
 		var sender_peer_id: int = multiplayer.get_remote_sender_id()
 		if sender_peer_id == peer_id:
-			handler.register_ready_flag(sender_peer_id, ready_flag)
+			handler.register_ready_flag(handler.seat_peer_id_for_connection(sender_peer_id), ready_flag)
 
 @rpc("any_peer")
 func register_add_ai_player(difficulty: String) -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id < 0:
+			return
 		var result: Dictionary = handler.register_add_ai_player(sender_peer_id, difficulty)
 		if not bool(result.get("ok", false)):
 			Game_State_Manager.send_lobby_error(sender_peer_id, str(result.get("reason", "Cannot add AI Player")))
@@ -74,7 +102,9 @@ func register_add_ai_player(difficulty: String) -> void:
 @rpc("any_peer")
 func register_remove_ai_player(ai_peer_id: int) -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id < 0:
+			return
 		var result: Dictionary = handler.register_remove_ai_player(sender_peer_id, ai_peer_id)
 		if not bool(result.get("ok", false)):
 			Game_State_Manager.send_lobby_error(sender_peer_id, str(result.get("reason", "Cannot remove AI Player")))
@@ -82,7 +112,9 @@ func register_remove_ai_player(ai_peer_id: int) -> void:
 @rpc("any_peer")
 func register_ai_difficulty(ai_peer_id: int, difficulty: String) -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id < 0:
+			return
 		var result: Dictionary = handler.register_ai_difficulty(sender_peer_id, ai_peer_id, difficulty)
 		if not bool(result.get("ok", false)):
 			Game_State_Manager.send_lobby_error(sender_peer_id, str(result.get("reason", "Cannot change AI difficulty")))
@@ -93,75 +125,86 @@ func register_countdown(peer_id: int, flag: bool, countdown_time: int = 10):
 		var sender_peer_id: int = multiplayer.get_remote_sender_id()
 		if sender_peer_id != peer_id:
 			return
-		var result: Dictionary = handler.register_countdown(sender_peer_id, flag, countdown_time)
+		var result: Dictionary = handler.register_countdown(handler.seat_peer_id_for_connection(sender_peer_id), flag, countdown_time)
 		if not bool(result.get("ok", false)):
 			Game_State_Manager.send_lobby_error(sender_peer_id, str(result.get("reason", "Cannot start Game")))
 
 @rpc("any_peer")
 func register_hand_reorder(cards_data: Array) -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_hand_reorder(sender_peer_id, cards_data)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_hand_reorder(sender_peer_id, cards_data)
 
 @rpc("any_peer")
 func register_next_round() -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_next_round(sender_peer_id)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_next_round(sender_peer_id)
 
 @rpc("any_peer")
 func register_draw_from_deck() -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_draw_from_deck(sender_peer_id)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_draw_from_deck(sender_peer_id)
 
 @rpc("any_peer")
 func register_take_from_pile() -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_take_from_pile(sender_peer_id)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_take_from_pile(sender_peer_id)
 
 @rpc("any_peer")
 func register_pass_pile() -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_pass_pile(sender_peer_id)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_pass_pile(sender_peer_id)
 
 @rpc("any_peer")
 func register_discard_card(card_data: Dictionary) -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_discard_card(sender_peer_id, card_data)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_discard_card(sender_peer_id, card_data)
 
 @rpc("any_peer")
 func register_put_down(cards_data: Array) -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_put_down(sender_peer_id, cards_data)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_put_down(sender_peer_id, cards_data)
 
 @rpc("any_peer")
 func register_add_to_meld(meld_id: int, card_data: Dictionary) -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_add_to_meld(sender_peer_id, meld_id, card_data)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_add_to_meld(sender_peer_id, meld_id, card_data)
 
 @rpc("any_peer")
 func register_claim_pile() -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_claim_pile(sender_peer_id)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_claim_pile(sender_peer_id)
 
 @rpc("any_peer")
 func register_play_again(wants_play_again: bool = true) -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_play_again_vote(sender_peer_id, wants_play_again)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_play_again_vote(sender_peer_id, wants_play_again)
 
 @rpc("any_peer")
 func register_debug_end_game() -> void:
 	if handler is ServerHandler:
-		var sender_peer_id: int = multiplayer.get_remote_sender_id()
-		handler.register_debug_end_game(sender_peer_id)
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.register_debug_end_game(sender_peer_id)
 
 func is_server() -> bool:
 	return handler is ServerHandler
