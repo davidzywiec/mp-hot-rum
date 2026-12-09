@@ -367,10 +367,17 @@ func get_player_name_for_peer(peer_id: int) -> String:
 	if players.has(peer_id):
 		var player_data: Variant = players[peer_id]
 		if player_data is Player:
-			return (player_data as Player).name
+			return _display_player_name(player_data as Player)
 		if typeof(player_data) == TYPE_DICTIONARY and player_data.has("name"):
-			return str(player_data["name"])
+			return _display_player_name_from_dict(player_data)
 	return "Player %s" % str(peer_id)
+
+func _display_player_name(player: Player) -> String:
+	return player.get_display_name()
+
+func _display_player_name_from_dict(player: Dictionary) -> String:
+	var name: String = str(player.get("name", "unknown"))
+	return Player.get_display_name_for_state(name, bool(player.get("ai_controlled", false)))
 
 func complete_current_round(finishing_peer_id: int) -> Dictionary:
 	if not _is_server_authority():
@@ -850,9 +857,9 @@ func get_player_name(index: int) -> String:
 	if players.has(peer_id):
 		var player_data: Variant = players[peer_id]
 		if player_data is Player:
-			return (player_data as Player).name
+			return _display_player_name(player_data as Player)
 		if typeof(player_data) == TYPE_DICTIONARY and player_data.has("name"):
-			return str(player_data["name"])
+			return _display_player_name_from_dict(player_data)
 	return "unknown"
 
 func get_current_player_peer_id() -> int:
@@ -968,6 +975,10 @@ func apply_game_state(state: Dictionary) -> void:
 		player.ready = p.get("ready", false)
 		player.is_ai = bool(p.get("is_ai", false))
 		player.difficulty = str(p.get("difficulty", ""))
+		player.is_connected = bool(p.get("is_connected", true))
+		player.ai_controlled = bool(p.get("ai_controlled", false))
+		if player.ai_controlled:
+			player.ai_control_difficulty = player.difficulty
 		player.current_phase = p.get("current_phase", 1)
 		player.score = p.get("score", 0)
 		if player.peer_id == -1:
@@ -1155,7 +1166,7 @@ func serialize_hand_for_peer(peer_id: int) -> Array:
 func apply_private_hand(cards_data: Array) -> void:
 	if _is_server_authority():
 		return
-	var my_peer_id: int = multiplayer.get_unique_id()
+	var my_peer_id: int = Network_Manager.get_local_player_seat_id()
 	var cards: Array = []
 	for c in cards_data:
 		if typeof(c) == TYPE_DICTIONARY:
@@ -1174,7 +1185,7 @@ func apply_private_put_down_buffer(cards_data: Array) -> void:
 
 func get_private_put_down_buffer() -> Array:
 	if _is_server_authority():
-		var local_peer_id: int = multiplayer.get_unique_id()
+		var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 		return get_put_down_buffer_for_peer(local_peer_id)
 	return private_put_down_buffer_data.duplicate(true)
 

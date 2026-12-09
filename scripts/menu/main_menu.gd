@@ -16,6 +16,10 @@ func _ready() -> void:
 	theme = MORNING_DIGEST_THEME
 	_apply_card_button_theme_to_tree(self)
 	_apply_line_edit_theme_to_tree(self)
+	if not Network_Manager.last_server_address.is_empty():
+		ip_line_edit.text = Network_Manager.last_server_address
+	if not Network_Manager.local_player_name.is_empty():
+		username_line_edit.text = Network_Manager.local_player_name
 	# Connect UI buttons to their handlers
 	join_btn.pressed.connect(join_server)
 
@@ -43,6 +47,7 @@ func join_server():
 	if ip and username:
 		status_label.text = "Connecting..."
 		status_label.visible = true
+		Network_Manager.local_player_name = username
 		Network_Manager.join_server(ip)
 	else:
 		status_label.text = "Please enter both username and IP address."
@@ -60,17 +65,21 @@ func connection_success(_user_id = null):
 	status_label.visible = true
 
 	# Send the username to the server for player registration
-	Network_Manager.rpc_id(1, "register_player", username_line_edit.text.strip_edges(), multiplayer.get_unique_id())
+	Network_Manager.local_player_name = username_line_edit.text.strip_edges()
+	Network_Manager.rpc_id(1, "register_player", Network_Manager.local_player_name, multiplayer.get_unique_id(), Network_Manager.reconnect_token)
 	print("Emitting username:", username_line_edit.text)
 
 
-func _on_lobby_admission_result(accepted: bool, reason: String) -> void:
+func _on_lobby_admission_result(accepted: bool, reason: String, _seat_peer_id: int, _reconnect_token: String, reconnected: bool) -> void:
 	if not accepted:
 		status_label.text = reason if not reason.is_empty() else "Could not join Lobby."
 		status_label.visible = true
 		return
 	status_label.text = "✅ Connected!"
-	change_to_lobby()
+	if reconnected:
+		get_tree().change_scene_to_file("res://scenes/game/MainGame.tscn")
+	else:
+		change_to_lobby()
 
 # --- Helper to change scenes to the main lobby UI ---
 func change_to_lobby():

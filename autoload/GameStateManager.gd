@@ -11,7 +11,7 @@ signal private_hand_updated(cards: Array)
 signal private_put_down_buffer_updated(cards: Array)
 signal pile_claimed_notification(claimant_peer_id: int, card_data: Dictionary, extra_card_drawn: bool)
 signal put_down_error(message: String)
-signal lobby_admission_result(accepted: bool, reason: String)
+signal lobby_admission_result(accepted: bool, reason: String, seat_peer_id: int, reconnect_token: String, reconnected: bool)
 signal lobby_error(message: String)
 
 const SNAPSHOT_LOG_SETTING_PATH: String = "debug/snapshot_logs"
@@ -31,6 +31,12 @@ func _log_server(msg: String) -> void:
 
 func _ready():
 	_log_server("GameStateManager is alive!")
+	if not SignalManager.server_disconnected.is_connected(_on_server_disconnected):
+		SignalManager.server_disconnected.connect(_on_server_disconnected)
+
+func _on_server_disconnected() -> void:
+	if not Network_Manager.reconnect_token.is_empty():
+		get_tree().call_deferred("change_scene_to_file", MAIN_MENU_SCENE_PATH)
 
 # ------------------------------
 # EXISTING (trimmed for brevity)
@@ -45,11 +51,20 @@ func send_player_state(players_data: Array) -> void:
 	emit_signal("player_state_updated", players_data)
 
 @rpc("authority")
-func receive_lobby_admission_result(accepted: bool, reason: String) -> void:
-	lobby_admission_result.emit(accepted, reason)
+func receive_lobby_admission_result(accepted: bool, reason: String, seat_peer_id: int = -1, reconnect_token: String = "", reconnected: bool = false) -> void:
+	if accepted:
+		Network_Manager.set_local_player_session(seat_peer_id, reconnect_token)
+	lobby_admission_result.emit(accepted, reason, seat_peer_id, reconnect_token, reconnected)
 
-func send_lobby_admission_result(peer_id: int, accepted: bool, reason: String) -> void:
-	rpc_id(peer_id, "receive_lobby_admission_result", accepted, reason)
+func send_lobby_admission_result(peer_id: int, accepted: bool, reason: String, seat_peer_id: int = -1, reconnect_token: String = "", reconnected: bool = false) -> void:
+	rpc_id(peer_id, "receive_lobby_admission_result", accepted, reason, seat_peer_id, reconnect_token, reconnected)
+
+@rpc("authority")
+func receive_reconnect_token(seat_peer_id: int, reconnect_token: String) -> void:
+	Network_Manager.set_local_player_session(seat_peer_id, reconnect_token)
+
+func send_reconnect_token(connection_peer_id: int, seat_peer_id: int, reconnect_token: String) -> void:
+	rpc_id(connection_peer_id, "receive_reconnect_token", seat_peer_id, reconnect_token)
 
 @rpc("authority")
 func receive_lobby_error(message: String) -> void:
