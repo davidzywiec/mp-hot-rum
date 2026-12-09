@@ -2121,12 +2121,11 @@ func _player_name_from_peer_id(peer_id: int) -> String:
 	if GameManager.players.has(peer_id):
 		var player_data: Variant = GameManager.players[peer_id]
 		if player_data is Player:
-			var player: Player = player_data as Player
-			return "%s (AI)" % player.name if player.ai_controlled else player.name
+			return (player_data as Player).get_display_name()
 		if typeof(player_data) == TYPE_DICTIONARY and player_data.has("name"):
 			var player_dict: Dictionary = player_data
 			var player_name: String = str(player_dict["name"])
-			return "%s (AI)" % player_name if bool(player_dict.get("ai_controlled", false)) else player_name
+			return Player.get_display_name_for_state(player_name, bool(player_dict.get("ai_controlled", false)))
 	return "Player %s" % str(peer_id)
 
 func _player_score_from_peer_id(peer_id: int) -> int:

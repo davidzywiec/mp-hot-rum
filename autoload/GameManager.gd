@@ -373,11 +373,11 @@ func get_player_name_for_peer(peer_id: int) -> String:
 	return "Player %s" % str(peer_id)
 
 func _display_player_name(player: Player) -> String:
-	return "%s (AI)" % player.name if player.ai_controlled else player.name
+	return player.get_display_name()
 
 func _display_player_name_from_dict(player: Dictionary) -> String:
 	var name: String = str(player.get("name", "unknown"))
-	return "%s (AI)" % name if bool(player.get("ai_controlled", false)) else name
+	return Player.get_display_name_for_state(name, bool(player.get("ai_controlled", false)))
 
 func complete_current_round(finishing_peer_id: int) -> Dictionary:
 	if not _is_server_authority():

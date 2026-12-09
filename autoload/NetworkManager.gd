@@ -77,6 +77,10 @@ func get_local_player_seat_id() -> int:
 		return local_player_seat_id
 	return multiplayer.get_unique_id()
 
+func set_local_player_session(seat_peer_id: int, token: String) -> void:
+	local_player_seat_id = seat_peer_id
+	reconnect_token = token
+
 func _server_sender_seat_id() -> int:
 	if not (handler is ServerHandler):
 		return -1

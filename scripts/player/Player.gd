@@ -16,6 +16,12 @@ var cards : Array = [] # could later be changed to Array[Card]
 var current_phase: int = 1
 var score: int = 0
 
+func get_display_name() -> String:
+	return get_display_name_for_state(name, ai_controlled)
+
+static func get_display_name_for_state(player_name: String, is_ai_controlled: bool) -> String:
+	return "%s (AI)" % player_name if is_ai_controlled else player_name
+
 
 func to_dict() -> Dictionary:
 	return {

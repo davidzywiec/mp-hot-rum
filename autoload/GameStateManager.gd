@@ -53,8 +53,7 @@ func send_player_state(players_data: Array) -> void:
 @rpc("authority")
 func receive_lobby_admission_result(accepted: bool, reason: String, seat_peer_id: int = -1, reconnect_token: String = "", reconnected: bool = false) -> void:
 	if accepted:
-		Network_Manager.local_player_seat_id = seat_peer_id
-		Network_Manager.reconnect_token = reconnect_token
+		Network_Manager.set_local_player_session(seat_peer_id, reconnect_token)
 	lobby_admission_result.emit(accepted, reason, seat_peer_id, reconnect_token, reconnected)
 
 func send_lobby_admission_result(peer_id: int, accepted: bool, reason: String, seat_peer_id: int = -1, reconnect_token: String = "", reconnected: bool = false) -> void:
@@ -62,8 +61,7 @@ func send_lobby_admission_result(peer_id: int, accepted: bool, reason: String, s
 
 @rpc("authority")
 func receive_reconnect_token(seat_peer_id: int, reconnect_token: String) -> void:
-	Network_Manager.local_player_seat_id = seat_peer_id
-	Network_Manager.reconnect_token = reconnect_token
+	Network_Manager.set_local_player_session(seat_peer_id, reconnect_token)
 
 func send_reconnect_token(connection_peer_id: int, seat_peer_id: int, reconnect_token: String) -> void:
 	rpc_id(connection_peer_id, "receive_reconnect_token", seat_peer_id, reconnect_token)
