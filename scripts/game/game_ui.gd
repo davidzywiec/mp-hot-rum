@@ -2,11 +2,13 @@ extends Control
 
 @onready var round_number_label : RichTextLabel = $RoundDataContainer/MC/VBCRoundData/RoundNumberContainer/RoundNumberMargin/RoundNumber
 @onready var current_player_label : RichTextLabel = $RoundDataContainer/MC/VBCRoundData/CurrentPlayerContainer/CurrentPlayerMargin/CurrentPlayer
-@onready var claim_offer_prompt: CenterContainer = $ClaimOfferPrompt
-@onready var claim_offer_card: CardView = $ClaimOfferPrompt/Panel/Margin/Content/OfferedCard
-@onready var claim_offer_timer: Label = $ClaimOfferPrompt/Panel/Margin/Content/Timer
-@onready var pass_pile_button: Button = $ClaimOfferPrompt/Panel/Margin/Content/Actions/PassButton
-@onready var claim_pile_button: Button = $ClaimOfferPrompt/Panel/Margin/Content/Actions/PickUpButton
+@onready var pickup_prompt: CenterContainer = $PickupPrompt
+@onready var pickup_prompt_title: Label = $PickupPrompt/Panel/Margin/Content/Title
+@onready var pickup_prompt_card: CardView = $PickupPrompt/Panel/Margin/Content/OfferedCard
+@onready var pickup_prompt_status: Label = $PickupPrompt/Panel/Margin/Content/Status
+@onready var decline_discard_button: Button = $PickupPrompt/Panel/Margin/Content/Actions/DeclineDiscardButton
+@onready var take_discard_button: Button = $PickupPrompt/Panel/Margin/Content/Actions/TakeDiscardButton
+@onready var turn_pickup_minimize_button: Button = $PickupPrompt/Panel/Margin/Content/MinimizeButton
 
 var hand_scroll: ScrollContainer = null
 var hand_container: HBoxContainer = null
@@ -41,12 +43,6 @@ var settings_overlay: ColorRect = null
 var settings_volume_slider: HSlider = null
 var settings_volume_label: Label = null
 var settings_round_rules: VBoxContainer = null
-var turn_pickup_overlay: ColorRect = null
-var turn_pickup_title_label: Label = null
-var turn_pickup_status_label: Label = null
-var turn_pickup_minimize_button: Button = null
-var turn_pickup_deck_button: Button = null
-var turn_pickup_discard_button: Button = null
 var turn_pickup_restore_button: Button = null
 var game_over_overlay: ColorRect = null
 var game_over_title_label: Label = null
@@ -98,7 +94,8 @@ var _round_rules_popup_text: RichTextLabel = null
 var _submitted_claim_window_id: int = -1
 var _play_again_vote_peer_ids: Array[int] = []
 var _next_round_vote_peer_ids: Array[int] = []
-var _turn_pickup_overlay_minimized: bool = false
+var _turn_pickup_minimized: bool = false
+var _pickup_prompt_is_claim_offer: bool = false
 var _button_style_restore: StyleBoxFlat = null
 var _claim_window_table_signature: String = ""
 var _claim_window_minimized: bool = false
@@ -109,8 +106,9 @@ func _ready() -> void:
 	theme = MORNING_DIGEST_THEME
 	_ensure_settings_menu()
 	_resolve_hand_nodes()
-	pass_pile_button.pressed.connect(_submit_claim_offer.bind(false))
-	claim_pile_button.pressed.connect(_submit_claim_offer.bind(true))
+	decline_discard_button.pressed.connect(_on_pickup_prompt_pressed.bind(false))
+	take_discard_button.pressed.connect(_on_pickup_prompt_pressed.bind(true))
+	turn_pickup_minimize_button.pressed.connect(_set_turn_pickup_minimized.bind(true))
 	if meld_board_button != null:
 		meld_board_button.pressed.connect(_on_meld_board_pressed)
 	if score_sheet_button != null:
@@ -125,14 +123,8 @@ func _ready() -> void:
 		discard_selected_button.pressed.connect(_on_discard_selected_pressed)
 	if clear_selection_button != null:
 		clear_selection_button.pressed.connect(_on_clear_selection_pressed)
-	if turn_pickup_minimize_button != null:
-		turn_pickup_minimize_button.pressed.connect(_on_turn_pickup_minimize_pressed)
-	if turn_pickup_deck_button != null:
-		turn_pickup_deck_button.pressed.connect(_on_turn_pickup_deck_pressed)
-	if turn_pickup_discard_button != null:
-		turn_pickup_discard_button.pressed.connect(_on_turn_pickup_discard_pressed)
 	if turn_pickup_restore_button != null:
-		turn_pickup_restore_button.pressed.connect(_on_turn_pickup_restore_pressed)
+		turn_pickup_restore_button.pressed.connect(_set_turn_pickup_minimized.bind(false))
 	if claim_window_toggle_button != null:
 		claim_window_toggle_button.pressed.connect(_on_claim_window_toggle_pressed)
 	if play_again_game_button != null:
@@ -150,7 +142,6 @@ func _ready() -> void:
 	_refresh_settings_round_rules()
 	_update_round_summary_overlay()
 	_update_game_over_overlay()
-	_update_turn_pickup_overlay()
 	_update_debug_controls_visibility()
 	_apply_card_button_theme_to_tree(self)
 	_debug_turn_state("ready")
@@ -186,7 +177,6 @@ func _on_game_state_updated(state: Dictionary) -> void:
 	_refresh_settings_round_rules()
 	_update_round_summary_overlay()
 	_update_game_over_overlay()
-	_update_turn_pickup_overlay()
 	_update_staged_put_down_ui()
 	_refresh_meld_board_if_open()
 	_refresh_score_sheet_if_open()
@@ -216,7 +206,6 @@ func update_round_ui(round: int, current_player_name: String) -> void:
 	_update_round_rules_ui()
 	_update_round_summary_overlay()
 	_update_game_over_overlay()
-	_update_turn_pickup_overlay()
 	_refresh_score_sheet_if_open()
 	_debug_turn_state("update_round_ui")
 
@@ -264,7 +253,6 @@ func _render_local_hand() -> void:
 	_update_claim_status_label()
 	_update_pile_view()
 	_update_round_rules_ui()
-	_update_turn_pickup_overlay()
 	_update_staged_put_down_ui()
 
 func _on_card_gui_input(event: InputEvent, card_view: CardView) -> void:
@@ -665,12 +653,6 @@ func _resolve_hand_nodes() -> void:
 	pile_title_label = get_node_or_null("RoundDataContainer/PileContainer/PileTitle") as Label
 	pile_card_holder = get_node_or_null("RoundDataContainer/PileContainer/PileCardHolder") as CenterContainer
 	round_rules_label = get_node_or_null("RoundDataContainer/RoundRulesPanel/RoundRulesLabel") as Label
-	turn_pickup_overlay = get_node_or_null("RoundDataContainer/TurnPickupOverlay") as ColorRect
-	turn_pickup_title_label = get_node_or_null("RoundDataContainer/TurnPickupOverlay/Center/Panel/VB/TitleLabel") as Label
-	turn_pickup_status_label = get_node_or_null("RoundDataContainer/TurnPickupOverlay/Center/Panel/VB/StatusLabel") as Label
-	turn_pickup_minimize_button = get_node_or_null("RoundDataContainer/TurnPickupOverlay/Center/Panel/VB/MinimizeButton") as Button
-	turn_pickup_deck_button = get_node_or_null("RoundDataContainer/TurnPickupOverlay/Center/Panel/VB/Buttons/PickupDeckButton") as Button
-	turn_pickup_discard_button = get_node_or_null("RoundDataContainer/TurnPickupOverlay/Center/Panel/VB/Buttons/PickupDiscardButton") as Button
 	turn_pickup_restore_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/TurnPickupRestoreButton") as Button
 	game_over_overlay = get_node_or_null("RoundDataContainer/GameOverOverlay") as ColorRect
 	game_over_title_label = get_node_or_null("RoundDataContainer/GameOverOverlay/Center/Panel/VB/TitleLabel") as Label
@@ -1175,8 +1157,7 @@ func _update_action_buttons_state() -> void:
 		clear_selection_button.disabled = selected_count <= 0
 	if debug_end_game_button != null:
 		debug_end_game_button.disabled = round_interactions_blocked
-	_update_claim_offer_prompt()
-	_update_turn_pickup_overlay()
+	_update_pickup_prompt()
 
 func _round_interactions_blocked() -> bool:
 	return GameManager.game_over or GameManager.round_summary_pending
@@ -1242,136 +1223,93 @@ func _can_respond_to_claim_offer() -> bool:
 		return false
 	return GameManager.claim_eligible_peer_ids.has(local_peer_id)
 
-func _update_claim_offer_prompt() -> void:
+func _update_pickup_prompt() -> void:
+	var turn_pickup_available: bool = _can_start_turn_pickup()
+	if not turn_pickup_available:
+		_turn_pickup_minimized = false
+	if turn_pickup_restore_button != null:
+		turn_pickup_restore_button.visible = turn_pickup_available and _turn_pickup_minimized
 	var offered_card: Card = GameManager.get_discard_top_card()
-	if not _can_respond_to_claim_offer() or offered_card == null:
-		claim_offer_prompt.hide()
+	var is_claim_offer: bool = offered_card != null and _can_respond_to_claim_offer()
+	if not is_claim_offer and (not turn_pickup_available or _turn_pickup_minimized):
+		pickup_prompt.hide()
 		return
-	claim_offer_card.set_card(offered_card)
-	if not claim_offer_prompt.visible:
+	var opening: bool = not pickup_prompt.visible or _pickup_prompt_is_claim_offer != is_claim_offer
+	_pickup_prompt_is_claim_offer = is_claim_offer
+	pickup_prompt_title.text = "Pick up the discard?" if is_claim_offer else "Your Turn"
+	pickup_prompt_card.visible = offered_card != null
+	if offered_card != null:
+		pickup_prompt_card.set_card(offered_card)
+	pickup_prompt_status.visible = is_claim_offer or offered_card == null
+	if not is_claim_offer:
+		pickup_prompt_status.text = "Discard Pile is empty." if offered_card == null else ""
+	decline_discard_button.text = "Pass" if is_claim_offer else "Draw from Deck"
+	take_discard_button.text = "Pick Up" if is_claim_offer else "Pick Up Discard"
+	decline_discard_button.disabled = false
+	take_discard_button.disabled = offered_card == null
+	turn_pickup_minimize_button.visible = not is_claim_offer
+	pickup_prompt.show()
+	if opening and is_claim_offer:
 		for popup in [claim_popup, put_down_error_popup, _meld_board_popup, _round_rules_popup, _score_sheet_popup]:
 			if popup != null and popup.visible:
 				popup.hide()
 		if settings_overlay != null and settings_overlay.visible:
 			_close_settings_menu()
-		claim_offer_prompt.show()
-		pass_pile_button.grab_focus()
+		decline_discard_button.grab_focus()
 	_update_claim_offer_countdown()
 
 func _update_claim_offer_countdown() -> void:
-	if claim_offer_prompt.visible:
+	if pickup_prompt.visible and _pickup_prompt_is_claim_offer:
 		var remaining: int = ceili(GameManager.get_claim_offer_seconds_remaining())
 		if remaining > 0:
-			claim_offer_timer.text = "%ds to decide" % remaining
+			pickup_prompt_status.text = "%ds to decide" % remaining
 		else:
-			claim_offer_prompt.hide()
+			pickup_prompt.hide()
 
-func _should_show_turn_pickup_overlay() -> bool:
-	if _round_interactions_blocked():
-		return false
-	if GameManager.claim_window_active:
-		return false
-	if GameManager.turn_pickup_completed:
-		return false
-	return _is_local_players_turn()
+func _can_start_turn_pickup() -> bool:
+	return not GameManager.claim_window_active and not GameManager.turn_pickup_completed and _is_local_players_turn()
 
-func _update_turn_pickup_overlay() -> void:
-	var show_overlay: bool = _should_show_turn_pickup_overlay()
-	if not show_overlay:
-		_turn_pickup_overlay_minimized = false
-	if turn_pickup_overlay != null:
-		turn_pickup_overlay.visible = show_overlay and not _turn_pickup_overlay_minimized
-	if turn_pickup_restore_button != null:
-		turn_pickup_restore_button.visible = show_overlay and _turn_pickup_overlay_minimized
-		turn_pickup_restore_button.disabled = not show_overlay
-	if turn_pickup_overlay == null or not show_overlay:
+func _set_turn_pickup_minimized(minimized: bool) -> void:
+	_turn_pickup_minimized = minimized and _can_start_turn_pickup()
+	_update_pickup_prompt()
+	if _turn_pickup_minimized and turn_pickup_restore_button != null:
+		turn_pickup_restore_button.grab_focus()
+	elif pickup_prompt.visible and not _pickup_prompt_is_claim_offer:
+		decline_discard_button.grab_focus()
+
+func _on_pickup_prompt_pressed(take_discard: bool) -> void:
+	if not pickup_prompt.visible:
 		return
-	if turn_pickup_title_label != null:
-		turn_pickup_title_label.text = "Your Turn"
-	var has_pile_card: bool = GameManager.get_discard_top_card() != null
-	if turn_pickup_status_label != null:
-		if has_pile_card:
-			turn_pickup_status_label.text = "Pick up from deck or discard pile."
-		else:
-			turn_pickup_status_label.text = "Discard pile is empty. Pick up from deck."
-	if turn_pickup_deck_button != null:
-		turn_pickup_deck_button.disabled = false
-	if turn_pickup_discard_button != null:
-		turn_pickup_discard_button.disabled = not has_pile_card
+	if _pickup_prompt_is_claim_offer:
+		_submit_claim_offer(take_discard)
+	elif _can_start_turn_pickup():
+		_submit_turn_pickup(take_discard)
 
-func _on_turn_pickup_minimize_pressed() -> void:
-	if not _should_show_turn_pickup_overlay():
-		_update_turn_pickup_overlay()
+func _submit_turn_pickup(take_discard: bool) -> void:
+	if decline_discard_button.disabled or (take_discard and take_discard_button.disabled):
 		return
-	_turn_pickup_overlay_minimized = true
-	_update_turn_pickup_overlay()
-
-func _on_turn_pickup_restore_pressed() -> void:
-	if not _should_show_turn_pickup_overlay():
-		_update_turn_pickup_overlay()
-		return
-	_turn_pickup_overlay_minimized = false
-	_update_turn_pickup_overlay()
-
-func _on_turn_pickup_deck_pressed() -> void:
-	if not _should_show_turn_pickup_overlay():
-		_update_turn_pickup_overlay()
-		return
-	_turn_pickup_overlay_minimized = false
-	if turn_pickup_deck_button != null:
-		turn_pickup_deck_button.disabled = true
-	if turn_pickup_discard_button != null:
-		turn_pickup_discard_button.disabled = true
-	if turn_pickup_restore_button != null:
-		turn_pickup_restore_button.visible = false
-		turn_pickup_restore_button.disabled = true
-	_on_draw_deck_pressed()
-	call_deferred("_update_turn_pickup_overlay")
-
-func _on_turn_pickup_discard_pressed() -> void:
-	if not _should_show_turn_pickup_overlay():
-		_update_turn_pickup_overlay()
-		return
-	_turn_pickup_overlay_minimized = false
-	if turn_pickup_deck_button != null:
-		turn_pickup_deck_button.disabled = true
-	if turn_pickup_discard_button != null:
-		turn_pickup_discard_button.disabled = true
-	if turn_pickup_restore_button != null:
-		turn_pickup_restore_button.visible = false
-		turn_pickup_restore_button.disabled = true
-	_on_take_pile_pressed()
-	call_deferred("_update_turn_pickup_overlay")
-
-func _on_draw_deck_pressed() -> void:
-	if not _should_show_turn_pickup_overlay():
-		return
+	decline_discard_button.disabled = true
+	take_discard_button.disabled = true
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
 			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
-			(Network_Manager.handler as ServerHandler).register_draw_from_deck(local_peer_id)
-	else:
-		if multiplayer.multiplayer_peer != null:
-			Network_Manager.rpc_id(1, "register_draw_from_deck")
-
-func _on_take_pile_pressed() -> void:
-	if not _should_show_turn_pickup_overlay():
-		return
-	if multiplayer.is_server() or OS.has_feature("server"):
-		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
-			(Network_Manager.handler as ServerHandler).register_take_from_pile(local_peer_id)
-	else:
-		if multiplayer.multiplayer_peer != null:
-			Network_Manager.rpc_id(1, "register_take_from_pile")
+			var server: ServerHandler = Network_Manager.handler
+			if take_discard:
+				server.register_take_from_pile(local_peer_id)
+			else:
+				server.register_draw_from_deck(local_peer_id)
+	elif multiplayer.multiplayer_peer != null:
+		var request: StringName = &"register_take_from_pile" if take_discard else &"register_draw_from_deck"
+		Network_Manager.rpc_id(1, request)
+	_update_pickup_prompt.call_deferred()
 
 func _submit_claim_offer(pick_up: bool) -> void:
-	if not claim_offer_prompt.visible or not _can_respond_to_claim_offer():
+	if not _can_respond_to_claim_offer():
 		return
 	var claim_window_id: int = GameManager.claim_window_id
 	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
 	_submitted_claim_window_id = claim_window_id
-	claim_offer_prompt.hide()
+	pickup_prompt.hide()
 	if not pick_up:
 		_mark_claim_window_passed(local_peer_id)
 	if multiplayer.is_server() or OS.has_feature("server"):
