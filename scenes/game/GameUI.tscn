@@ -261,62 +261,6 @@ visible = false
 layout_mode = 2
 text = "Resume Pickup"
 
-[node name="TurnPickupOverlay" type="ColorRect" parent="RoundDataContainer"]
-visible = false
-z_index = 100
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 1
-color = Color(0.953, 0.949, 0.929, 0.86)
-
-[node name="Center" type="CenterContainer" parent="RoundDataContainer/TurnPickupOverlay"]
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-
-[node name="Panel" type="PanelContainer" parent="RoundDataContainer/TurnPickupOverlay/Center"]
-custom_minimum_size = Vector2(560, 240)
-layout_mode = 2
-
-[node name="VB" type="VBoxContainer" parent="RoundDataContainer/TurnPickupOverlay/Center/Panel"]
-layout_mode = 2
-theme_override_constants/separation = 10
-
-[node name="TitleLabel" type="Label" parent="RoundDataContainer/TurnPickupOverlay/Center/Panel/VB"]
-layout_mode = 2
-text = "Your Turn"
-horizontal_alignment = 1
-
-[node name="StatusLabel" type="Label" parent="RoundDataContainer/TurnPickupOverlay/Center/Panel/VB"]
-layout_mode = 2
-text = "Pick up from deck or discard pile."
-horizontal_alignment = 1
-autowrap_mode = 3
-
-[node name="MinimizeButton" type="Button" parent="RoundDataContainer/TurnPickupOverlay/Center/Panel/VB"]
-layout_mode = 2
-text = "Minimize"
-
-[node name="Buttons" type="HBoxContainer" parent="RoundDataContainer/TurnPickupOverlay/Center/Panel/VB"]
-layout_mode = 2
-theme_override_constants/separation = 12
-alignment = 1
-
-[node name="PickupDeckButton" type="Button" parent="RoundDataContainer/TurnPickupOverlay/Center/Panel/VB/Buttons"]
-layout_mode = 2
-text = "Pick Up Deck"
-
-[node name="PickupDiscardButton" type="Button" parent="RoundDataContainer/TurnPickupOverlay/Center/Panel/VB/Buttons"]
-layout_mode = 2
-text = "Pick Up Discard"
-
 [node name="ClaimStatusLabel" type="Label" parent="RoundDataContainer"]
 layout_mode = 1
 anchors_preset = 12
@@ -600,7 +544,7 @@ text = "Play Again"
 layout_mode = 2
 text = "Leave Match"
 
-[node name="ClaimOfferPrompt" type="CenterContainer" parent="."]
+[node name="PickupPrompt" type="CenterContainer" parent="."]
 visible = false
 z_index = 130
 layout_mode = 1
@@ -611,47 +555,53 @@ grow_horizontal = 2
 grow_vertical = 2
 mouse_filter = 2
 
-[node name="Panel" type="PanelContainer" parent="ClaimOfferPrompt"]
+[node name="Panel" type="PanelContainer" parent="PickupPrompt"]
 custom_minimum_size = Vector2(320, 0)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_round_rules")
 
-[node name="Margin" type="MarginContainer" parent="ClaimOfferPrompt/Panel"]
+[node name="Margin" type="MarginContainer" parent="PickupPrompt/Panel"]
 layout_mode = 2
 theme_override_constants/margin_left = 20
 theme_override_constants/margin_top = 16
 theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 16
 
-[node name="Content" type="VBoxContainer" parent="ClaimOfferPrompt/Panel/Margin"]
+[node name="Content" type="VBoxContainer" parent="PickupPrompt/Panel/Margin"]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="Title" type="Label" parent="ClaimOfferPrompt/Panel/Margin/Content"]
+[node name="Title" type="Label" parent="PickupPrompt/Panel/Margin/Content"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
 text = "Pick up the discard?"
 horizontal_alignment = 1
 
-[node name="OfferedCard" parent="ClaimOfferPrompt/Panel/Margin/Content" instance=ExtResource("3_claim_card")]
+[node name="OfferedCard" parent="PickupPrompt/Panel/Margin/Content" instance=ExtResource("3_claim_card")]
 layout_mode = 2
 size_flags_horizontal = 4
 mouse_filter = 2
 
-[node name="Timer" type="Label" parent="ClaimOfferPrompt/Panel/Margin/Content"]
+[node name="Status" type="Label" parent="PickupPrompt/Panel/Margin/Content"]
 layout_mode = 2
 horizontal_alignment = 1
 
-[node name="Actions" type="HBoxContainer" parent="ClaimOfferPrompt/Panel/Margin/Content"]
+[node name="Actions" type="HBoxContainer" parent="PickupPrompt/Panel/Margin/Content"]
 layout_mode = 2
 theme_override_constants/separation = 10
 
-[node name="PassButton" type="Button" parent="ClaimOfferPrompt/Panel/Margin/Content/Actions"]
+[node name="DeclineDiscardButton" type="Button" parent="PickupPrompt/Panel/Margin/Content/Actions"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Pass"
 
-[node name="PickUpButton" type="Button" parent="ClaimOfferPrompt/Panel/Margin/Content/Actions"]
+[node name="TakeDiscardButton" type="Button" parent="PickupPrompt/Panel/Margin/Content/Actions"]
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Pick Up"
+
+[node name="MinimizeButton" type="Button" parent="PickupPrompt/Panel/Margin/Content"]
+visible = false
+layout_mode = 2
+size_flags_horizontal = 4
+text = "Minimize"
