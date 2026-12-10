@@ -57,6 +57,20 @@ text = "Add AI Player"
 [node name="AIList" type="VBoxContainer" parent="VBC"]
 layout_mode = 2
 
+[node name="ClaimWindowControls" type="HBoxContainer" parent="VBC"]
+layout_mode = 2
+visible = false
+
+[node name="ClaimWindowLabel" type="Label" parent="VBC/ClaimWindowControls"]
+layout_mode = 2
+text = "Claim Window timer"
+
+[node name="ClaimWindowSeconds" type="SpinBox" parent="VBC/ClaimWindowControls"]
+custom_minimum_size = Vector2(120, 0)
+layout_mode = 2
+suffix = "seconds"
+select_all_on_focus = true
+
 [node name="LobbyError" type="Label" parent="VBC"]
 visible = false
 layout_mode = 2

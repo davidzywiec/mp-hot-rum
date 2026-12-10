@@ -41,6 +41,7 @@ func start_server():
 
 func join_server(address: String):
 	last_server_address = address
+	Game_State_Manager.latest_claim_window_seconds = TurnFlow.DEFAULT_CLAIM_WINDOW_SECONDS
 	if handler is ClientHandler:
 		handler.queue_free()
 	handler = ClientHandler.new()
@@ -62,9 +63,12 @@ func register_player(player_name: String, peer_id: int, player_reconnect_token: 
 			str(result.get("reconnect_token", "")),
 			bool(result.get("reconnected", false))
 		)
-		if bool(result.get("ok", false)) and bool(result.get("reconnected", false)):
-			handler.send_reconnected_game_state(int(result.get("seat_peer_id", -1)))
-		if not bool(result.get("ok", false)):
+		if bool(result.get("ok", false)):
+			if bool(result.get("reconnected", false)):
+				handler.send_reconnected_game_state(int(result.get("seat_peer_id", -1)))
+			else:
+				Game_State_Manager.send_claim_window_duration(handler.claim_window_seconds, sender_peer_id)
+		else:
 			var rejected_peer_id: int = sender_peer_id
 			var timer: SceneTreeTimer = get_tree().create_timer(0.4)
 			timer.timeout.connect(func() -> void:
@@ -123,7 +127,19 @@ func register_ai_difficulty(ai_peer_id: int, difficulty: String) -> void:
 		if not bool(result.get("ok", false)):
 			Game_State_Manager.send_lobby_error(sender_peer_id, str(result.get("reason", "Cannot change AI difficulty")))
 
-@rpc("any_peer")
+@rpc("any_peer", "reliable")
+func register_claim_window_duration(seconds: Variant) -> void:
+	if handler is ServerHandler:
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id < 0:
+			return
+		var result: Dictionary = handler.register_claim_window_duration(sender_peer_id, seconds)
+		if not bool(result.get("ok", false)):
+			var connection_peer_id: int = multiplayer.get_remote_sender_id()
+			Game_State_Manager.send_lobby_error(connection_peer_id, str(result.get("reason", "Cannot change the Claim Window timer")))
+			Game_State_Manager.send_claim_window_duration(handler.claim_window_seconds, connection_peer_id)
+
+@rpc("any_peer", "reliable")
 func register_countdown(peer_id: int, flag: bool, countdown_time: int = 10):
 	if handler is ServerHandler:
 		var sender_peer_id: int = multiplayer.get_remote_sender_id()

@@ -1,6 +1,7 @@
 extends RefCounted
 class_name TurnFlow
 
+const DEFAULT_CLAIM_WINDOW_SECONDS: int = 30
 const MOVE_DRAW_FROM_DECK: String = "draw_from_deck"
 const MOVE_TAKE_FROM_PILE: String = "take_from_pile"
 const MOVE_DISCARD_CARD: String = "discard_card"
@@ -13,13 +14,15 @@ const MOVE_ADD_TO_MELD_GATE: String = "add_to_meld_gate"
 
 var game_manager: Node = null
 var players: Dictionary = {}
+var _claim_window_seconds: int = DEFAULT_CLAIM_WINDOW_SECONDS
 var claim_passed_peer_ids: Dictionary = {}
 var claim_pass_window_id: int = -1
 var last_discard_peer_id: int = -1
 
-func configure(game_manager_node: Node, players_registry: Dictionary) -> void:
+func configure(game_manager_node: Node, players_registry: Dictionary, claim_window_seconds: int = DEFAULT_CLAIM_WINDOW_SECONDS) -> void:
 	game_manager = game_manager_node
 	players = players_registry
+	_claim_window_seconds = claim_window_seconds
 
 func apply_move(peer_id: int, move: Dictionary) -> Dictionary:
 	var move_type: String = str(move.get("type", ""))
@@ -86,10 +89,11 @@ func _draw_from_deck(peer_id: int, move: Dictionary) -> Dictionary:
 	var result: Dictionary = _accept()
 	_add_private_hand_peer(result, peer_id)
 	_add_private_put_down_peer(result, peer_id)
-	var claim_started: bool = _start_claim_window(peer_id, int(move.get("claim_window_seconds", 30)), result)
+	var duration_seconds: int = int(move.get("claim_window_seconds", _claim_window_seconds))
+	var claim_started: bool = _start_claim_window(peer_id, duration_seconds, result)
 	if claim_started:
 		_add_log(result, "Peer %s drew from deck and auto-opened a %d second claim window." % [
-			str(peer_id), int(move.get("claim_window_seconds", 30))
+			str(peer_id), duration_seconds
 		])
 	result["public_state_changed"] = true
 	return result

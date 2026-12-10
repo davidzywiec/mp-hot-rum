@@ -11,7 +11,8 @@ const NETWORK_LOG_SETTING_PATH: String = "debug/network_logs"
 const SNAPSHOT_LOG_SETTING_PATH: String = "debug/snapshot_logs"
 const DEBUG_UI_SETTING_PATH: String = "debug/ui_debug"
 const TURN_DEBUG: bool = true
-const CLAIM_WINDOW_SECONDS: int = 30
+const MIN_CLAIM_WINDOW_SECONDS: int = 1
+const MAX_CLAIM_WINDOW_SECONDS: int = 120
 const PLAY_AGAIN_RESTART_DELAY_SECONDS: float = 0.35
 const RETURN_TO_MENU_SCENE_PATH: String = "res://scenes/menu/main_menu.tscn"
 const TURN_FLOW_SCRIPT: GDScript = preload("res://scripts/game/classes/TurnFlow.gd")
@@ -44,6 +45,7 @@ var roster_order: Array[int] = []
 var human_join_order: Array[int] = []
 var next_ai_peer_id: int = -2
 var roster_locked: bool = false
+var claim_window_seconds: int = TurnFlow.DEFAULT_CLAIM_WINDOW_SECONDS
 var countdown_active: bool = false
 var countdown_generation: int = 0
 var ai_random: RandomNumberGenerator = RandomNumberGenerator.new()
@@ -110,7 +112,7 @@ func _ensure_turn_flow() -> RefCounted:
 	if turn_flow == null:
 		turn_flow = TURN_FLOW_SCRIPT.new()
 	if game_manager != null:
-		turn_flow.configure(game_manager, players)
+		turn_flow.configure(game_manager, players, claim_window_seconds)
 	return turn_flow
 
 # Called when a new player connects to the server
@@ -136,6 +138,8 @@ func register_player(new_player_info: String, peer_id: int, reconnect_token: Str
 		return {"ok": false, "reason": "Game roster locked"}
 	if players.size() >= MAX_CONNECTIONS:
 		return {"ok": false, "reason": "Lobby full"}
+	if _current_host_peer_id() == -1:
+		claim_window_seconds = TurnFlow.DEFAULT_CLAIM_WINDOW_SECONDS
 	var player: Player = Player.new()
 	player.peer_id = peer_id
 	player.connection_peer_id = peer_id
@@ -237,6 +241,19 @@ func register_ai_difficulty(requesting_peer_id: int, ai_peer_id: int, difficulty
 	(players[ai_peer_id] as Player).difficulty = difficulty
 	(players[ai_peer_id] as Player).name = "AI %d [%s]" % [abs(ai_peer_id + 1), difficulty]
 	_refresh_roster()
+	return {"ok": true}
+
+func register_claim_window_duration(requesting_peer_id: int, seconds: Variant) -> Dictionary:
+	if roster_locked:
+		return {"ok": false, "reason": "Claim Window timer is locked when the Game starts"}
+	if requesting_peer_id <= 0 or requesting_peer_id != _current_host_peer_id():
+		return {"ok": false, "reason": "Only the Host may change the Claim Window timer"}
+	if typeof(seconds) != TYPE_INT or seconds < MIN_CLAIM_WINDOW_SECONDS or seconds > MAX_CLAIM_WINDOW_SECONDS:
+		return {"ok": false, "reason": "Choose a whole number from %d to %d seconds" % [
+			MIN_CLAIM_WINDOW_SECONDS, MAX_CLAIM_WINDOW_SECONDS
+		]}
+	claim_window_seconds = int(seconds)
+	Game_State_Manager.send_claim_window_duration(claim_window_seconds)
 	return {"ok": true}
 
 func get_lobby_snapshot() -> Dictionary:
@@ -484,8 +501,7 @@ func register_draw_from_deck(peer_id: int) -> void:
 	if not _ensure_game_manager_bound():
 		return
 	var result: Dictionary = _ensure_turn_flow().apply_move(peer_id, {
-		"type": "draw_from_deck",
-		"claim_window_seconds": CLAIM_WINDOW_SECONDS
+		"type": "draw_from_deck"
 	})
 	_apply_turn_flow_result(result)
 
