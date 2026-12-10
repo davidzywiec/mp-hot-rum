@@ -6,6 +6,7 @@ extends Control
 var hand_scroll: ScrollContainer = null
 var hand_container: HBoxContainer = null
 var hand_title: Label = null
+var hand_goal_label: Label = null
 var hand_count_label: Label = null
 var pass_pile_button: Button = null
 var claim_pile_button: Button = null
@@ -470,17 +471,7 @@ func _refresh_settings_round_rules() -> void:
 		var deal_count: int = int(requirement.get("deal_count", 0))
 		if deal_count > 0:
 			details.append("Deal %d cards" % deal_count)
-		var sets_required: int = int(requirement.get("sets_of_3", 0))
-		if sets_required > 0:
-			details.append("%d %s of 3" % [sets_required, "set" if sets_required == 1 else "sets"])
-		var runs_of_four: int = int(requirement.get("runs_of_4", 0))
-		if runs_of_four > 0:
-			details.append("%d %s of 4" % [runs_of_four, "run" if runs_of_four == 1 else "runs"])
-		var runs_of_seven: int = int(requirement.get("runs_of_7", 0))
-		if runs_of_seven > 0:
-			details.append("%d %s of 7" % [runs_of_seven, "run" if runs_of_seven == 1 else "runs"])
-		if bool(requirement.get("all_cards", false)):
-			details.append("Use all cards to go out")
+		details.append_array(_put_down_requirement_details(requirement))
 		if details.is_empty():
 			details.append("No meld requirement")
 		var round_label: Label = Label.new()
@@ -489,6 +480,21 @@ func _refresh_settings_round_rules() -> void:
 		round_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		round_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		settings_round_rules.add_child(round_label)
+
+func _put_down_requirement_details(requirement: Dictionary) -> Array[String]:
+	var details: Array[String] = []
+	var sets_required: int = int(requirement.get("sets_of_3", 0))
+	if sets_required > 0:
+		details.append("%d %s of 3" % [sets_required, "set" if sets_required == 1 else "sets"])
+	var runs_of_four: int = int(requirement.get("runs_of_4", 0))
+	if runs_of_four > 0:
+		details.append("%d %s of 4" % [runs_of_four, "run" if runs_of_four == 1 else "runs"])
+	var runs_of_seven: int = int(requirement.get("runs_of_7", 0))
+	if runs_of_seven > 0:
+		details.append("%d %s of 7" % [runs_of_seven, "run" if runs_of_seven == 1 else "runs"])
+	if bool(requirement.get("all_cards", false)):
+		details.append("Use all cards to go out")
+	return details
 
 func _begin_card_drag(card_view: CardView, mouse_global: Vector2) -> void:
 	if hand_container == null:
@@ -638,6 +644,7 @@ func _resolve_hand_nodes() -> void:
 		return
 
 	hand_title = get_node_or_null("RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header/HandTitle") as Label
+	hand_goal_label = get_node_or_null("RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header/HandGoalLabel") as Label
 	hand_count_label = get_node_or_null("RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header/HandCountLabel") as Label
 	pass_pile_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/PassPileButton") as Button
 	claim_pile_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/ClaimPileButton") as Button
@@ -829,9 +836,16 @@ func _ensure_pile_card_view() -> CardView:
 	return pile_card_view
 
 func _update_round_rules_ui() -> void:
-	var rules_text: String = _build_round_rules_text()
+	if hand_goal_label != null:
+		var requirement: Dictionary = GameManager.get_current_round_requirement_dict()
+		hand_goal_label.visible = not requirement.is_empty()
+		if hand_goal_label.visible:
+			var details: Array[String] = _put_down_requirement_details(requirement)
+			if details.is_empty():
+				details.append("No meld requirement")
+			hand_goal_label.text = "Put Down: %s" % " · ".join(details)
 	if round_rules_label != null:
-		round_rules_label.text = rules_text
+		round_rules_label.text = _build_round_rules_text()
 	_refresh_round_rules_popup_if_open()
 
 func _build_round_rules_text() -> String:
