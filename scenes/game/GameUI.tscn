@@ -180,8 +180,12 @@ theme_override_constants/separation = 8
 
 [node name="HandTitle" type="Label" parent="RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header"]
 layout_mode = 2
-size_flags_horizontal = 3
 text = "Your Hand"
+
+[node name="HandGoalLabel" type="Label" parent="RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+autowrap_mode = 3
 
 [node name="HandCountLabel" type="Label" parent="RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header"]
 layout_mode = 2
