@@ -16,7 +16,7 @@ var round_number : int = 1
 var discard_pile: Array[Card] = []
 var public_card_history: Array = []
 var claim_window_active: bool = false
-var claim_deadline_unix: int = 0
+var claim_deadline_unix: float = 0.0
 var claim_opened_by_peer_id: int = -1
 var claim_offer_peer_id: int = -1
 var claim_window_id: int = 0
@@ -489,13 +489,13 @@ func open_claim_window(opened_by_peer_id: int, duration_seconds: int) -> int:
 	claim_window_id += 1
 	claim_window_active = true
 	claim_opened_by_peer_id = opened_by_peer_id
-	claim_deadline_unix = int(Time.get_unix_time_from_system()) + maxi(1, duration_seconds)
+	claim_deadline_unix = Time.get_unix_time_from_system() + maxi(1, duration_seconds)
 	claim_last_passed_peer_id = -1
 	return claim_window_id
 
 func clear_claim_window() -> void:
 	claim_window_active = false
-	claim_deadline_unix = 0
+	claim_deadline_unix = 0.0
 	claim_opened_by_peer_id = -1
 	claim_offer_peer_id = -1
 	claim_eligible_peer_ids.clear()
@@ -1004,7 +1004,7 @@ func apply_game_state(state: Dictionary) -> void:
 	starting_player_index = int(state.get("starting_player_index", starting_player_index))
 	claim_window_active = bool(state.get("claim_window_active", false))
 	claim_window_id = int(state.get("claim_window_id", claim_window_id))
-	claim_deadline_unix = int(state.get("claim_deadline_unix", 0))
+	claim_deadline_unix = float(state.get("claim_deadline_unix", 0.0))
 	claim_opened_by_peer_id = int(state.get("claim_opened_by_peer_id", -1))
 	claim_offer_peer_id = int(state.get("claim_offer_peer_id", -1))
 	claim_eligible_peer_ids.clear()

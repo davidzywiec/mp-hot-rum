@@ -13,6 +13,8 @@ var start_btn: Button = $VBC/StartButton
 @onready var add_ai_button: Button = $VBC/AIControls/AddAIButton
 @onready var ai_list: VBoxContainer = $VBC/AIList
 @onready var lobby_error: Label = $VBC/LobbyError
+@onready var claim_window_controls: HBoxContainer = $VBC/ClaimWindowControls
+@onready var claim_window_seconds_input: SpinBox = $VBC/ClaimWindowControls/ClaimWindowSeconds
 
 
 var label_timer_scene: PackedScene = preload("res://scenes/utility/CountdownLabelTimer.tscn")
@@ -38,6 +40,11 @@ func _ready() -> void:
 	for difficulty in AI_PLAYER_DECISION_SCRIPT.DIFFICULTIES:
 		ai_difficulty_select.add_item(difficulty)
 	add_ai_button.pressed.connect(_on_add_ai_pressed)
+	claim_window_seconds_input.min_value = ServerHandler.MIN_CLAIM_WINDOW_SECONDS
+	claim_window_seconds_input.max_value = ServerHandler.MAX_CLAIM_WINDOW_SECONDS
+	claim_window_seconds_input.value_changed.connect(_on_claim_window_seconds_changed)
+	Game_State_Manager.claim_window_duration_updated.connect(_on_claim_window_duration_updated)
+	_on_claim_window_duration_updated(Game_State_Manager.latest_claim_window_seconds)
 	SignalManager.host_changed.connect(_on_host_changed)
 	Game_State_Manager.player_state_updated.connect(update_lobby_ui)
 	Game_State_Manager.game_state_updated.connect(_on_game_state_updated)
@@ -82,6 +89,7 @@ func set_ui_actions(all_ready: bool) -> void:
 		ready_btn.disabled = roster_locked
 	ai_controls.visible = is_host and not roster_locked and not multiplayer.is_server()
 	add_ai_button.disabled = Game_State_Manager.latest_player_state.size() >= 6
+	_update_claim_window_control()
 	
 		
 func update_lobby_ui(players_data: Array) -> void:
@@ -151,6 +159,17 @@ func _on_lobby_error(message: String) -> void:
 	lobby_error.text = message
 	lobby_error.visible = true
 
+func _update_claim_window_control() -> void:
+	claim_window_controls.visible = not multiplayer.is_server()
+	claim_window_seconds_input.editable = is_host and not roster_locked and claim_window_controls.visible
+
+func _on_claim_window_seconds_changed(seconds: float) -> void:
+	if claim_window_seconds_input.editable:
+		Network_Manager.rpc_id(1, "register_claim_window_duration", int(seconds))
+
+func _on_claim_window_duration_updated(seconds: int) -> void:
+	claim_window_seconds_input.set_value_no_signal(seconds)
+
 func _on_game_state_updated(state: Dictionary) -> void:
 	var new_locked: bool = bool(state.get("roster_locked", false))
 	if new_locked != roster_locked:
@@ -158,6 +177,8 @@ func _on_game_state_updated(state: Dictionary) -> void:
 		update_lobby_ui(Game_State_Manager.latest_player_state)
 
 func start_game() -> void:
+	# Send any pending timer edit before Start on the same reliable channel.
+	claim_window_seconds_input.apply()
 	SignalManager.toggle_game_countdown.emit(true)
 	# NetworkManager facade already forwards to the server:
 	Network_Manager.rpc_id(1, "register_countdown", multiplayer.get_unique_id(), true)
@@ -180,6 +201,7 @@ func _on_countdown_sync(end_unix: int) -> void:
 # EXISTING path (bool) still works — we keep it as a fallback for manual starts/cancels
 func toggle_countdown_timer(flag: bool) -> void:
 	roster_locked = flag
+	_update_claim_window_control()
 	if flag:
 		if not label_timer.get_parent():
 			add_child(label_timer)

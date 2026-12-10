@@ -13,6 +13,7 @@ signal pile_claimed_notification(claimant_peer_id: int, card_data: Dictionary, e
 signal put_down_error(message: String)
 signal lobby_admission_result(accepted: bool, reason: String, seat_peer_id: int, reconnect_token: String, reconnected: bool)
 signal lobby_error(message: String)
+signal claim_window_duration_updated(seconds: int)
 
 const SNAPSHOT_LOG_SETTING_PATH: String = "debug/snapshot_logs"
 const MAIN_MENU_SCENE_PATH: String = "res://scenes/menu/main_menu.tscn"
@@ -20,6 +21,7 @@ const MAIN_MENU_SCENE_PATH: String = "res://scenes/menu/main_menu.tscn"
 var current_player : Player
 var latest_player_state: Array = []
 var latest_host_peer_id: int = -1
+var latest_claim_window_seconds: int = TurnFlow.DEFAULT_CLAIM_WINDOW_SECONDS
 
 func _is_server_authority() -> bool:
 	return multiplayer.is_server() or OS.has_feature("server")
@@ -72,6 +74,14 @@ func receive_lobby_error(message: String) -> void:
 
 func send_lobby_error(peer_id: int, message: String) -> void:
 	rpc_id(peer_id, "receive_lobby_error", message)
+
+@rpc("authority", "reliable")
+func receive_claim_window_duration(seconds: int) -> void:
+	latest_claim_window_seconds = seconds
+	claim_window_duration_updated.emit(seconds)
+
+func send_claim_window_duration(seconds: int, peer_id: int = MultiplayerPeer.TARGET_PEER_BROADCAST) -> void:
+	rpc_id(peer_id, "receive_claim_window_duration", seconds)
 
 # EXISTING: legacy boolean toggle (kept)
 @rpc

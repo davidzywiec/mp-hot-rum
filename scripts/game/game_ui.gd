@@ -1890,8 +1890,7 @@ func _update_claim_window_table() -> void:
 	_update_claim_window_panel_layout()
 	if claim_window_timer_label != null:
 		if GameManager.claim_window_active:
-			var now_unix: int = int(Time.get_unix_time_from_system())
-			var remaining: int = maxi(0, GameManager.claim_deadline_unix - now_unix)
+			var remaining: int = maxi(0, ceili(GameManager.claim_deadline_unix - Time.get_unix_time_from_system()))
 			claim_window_timer_label.text = "%ds" % remaining
 		else:
 			claim_window_timer_label.text = "Resolved"
