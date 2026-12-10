@@ -5,6 +5,7 @@ class FakeGameManager extends Node:
 	var current_player_index: int = 0
 	var claim_window_active: bool = true
 	var claim_deadline_unix: int = 0
+	var claim_offer_deadline_msec: int = 0
 	var claim_opened_by_peer_id: int = 1
 	var claim_offer_peer_id: int = 2
 	var claim_window_id: int = 1

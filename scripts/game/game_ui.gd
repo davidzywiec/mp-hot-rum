@@ -2,14 +2,17 @@ extends Control
 
 @onready var round_number_label : RichTextLabel = $RoundDataContainer/MC/VBCRoundData/RoundNumberContainer/RoundNumberMargin/RoundNumber
 @onready var current_player_label : RichTextLabel = $RoundDataContainer/MC/VBCRoundData/CurrentPlayerContainer/CurrentPlayerMargin/CurrentPlayer
+@onready var claim_offer_prompt: CenterContainer = $ClaimOfferPrompt
+@onready var claim_offer_card: CardView = $ClaimOfferPrompt/Panel/Margin/Content/OfferedCard
+@onready var claim_offer_timer: Label = $ClaimOfferPrompt/Panel/Margin/Content/Timer
+@onready var pass_pile_button: Button = $ClaimOfferPrompt/Panel/Margin/Content/Actions/PassButton
+@onready var claim_pile_button: Button = $ClaimOfferPrompt/Panel/Margin/Content/Actions/PickUpButton
 
 var hand_scroll: ScrollContainer = null
 var hand_container: HBoxContainer = null
 var hand_title: Label = null
 var hand_goal_label: Label = null
 var hand_count_label: Label = null
-var pass_pile_button: Button = null
-var claim_pile_button: Button = null
 var meld_board_button: Button = null
 var score_sheet_button: Button = null
 var round_rules_button: Button = null
@@ -92,7 +95,7 @@ var _score_sheet_table_header: HBoxContainer = null
 var _score_sheet_rows: VBoxContainer = null
 var _round_rules_popup: AcceptDialog = null
 var _round_rules_popup_text: RichTextLabel = null
-var _local_claim_offer_passed: bool = false
+var _submitted_claim_window_id: int = -1
 var _play_again_vote_peer_ids: Array[int] = []
 var _next_round_vote_peer_ids: Array[int] = []
 var _turn_pickup_overlay_minimized: bool = false
@@ -106,10 +109,8 @@ func _ready() -> void:
 	theme = MORNING_DIGEST_THEME
 	_ensure_settings_menu()
 	_resolve_hand_nodes()
-	if pass_pile_button != null:
-		pass_pile_button.pressed.connect(_on_pass_pile_pressed)
-	if claim_pile_button != null:
-		claim_pile_button.pressed.connect(_on_claim_pile_pressed)
+	pass_pile_button.pressed.connect(_submit_claim_offer.bind(false))
+	claim_pile_button.pressed.connect(_submit_claim_offer.bind(true))
 	if meld_board_button != null:
 		meld_board_button.pressed.connect(_on_meld_board_pressed)
 	if score_sheet_button != null:
@@ -171,8 +172,6 @@ func _on_game_state_updated(state: Dictionary) -> void:
 		_mark_claim_window_passed(claim_last_passed_peer_id)
 	_update_play_again_votes_from_state(state)
 	_update_next_round_votes_from_state(state)
-	if not GameManager.claim_window_active:
-		_local_claim_offer_passed = false
 	if not GameManager.round_summary_pending:
 		_next_round_vote_peer_ids.clear()
 	if not GameManager.game_over:
@@ -646,8 +645,6 @@ func _resolve_hand_nodes() -> void:
 	hand_title = get_node_or_null("RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header/HandTitle") as Label
 	hand_goal_label = get_node_or_null("RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header/HandGoalLabel") as Label
 	hand_count_label = get_node_or_null("RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header/HandCountLabel") as Label
-	pass_pile_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/PassPileButton") as Button
-	claim_pile_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/ClaimPileButton") as Button
 	meld_board_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/MeldBoardButton") as Button
 	score_sheet_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/ScoreSheetButton") as Button
 	round_rules_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/RoundRulesButton") as Button
@@ -695,10 +692,6 @@ func _resolve_hand_nodes() -> void:
 	# Backward-compatible fallback if a scene still uses direct HandContainer.
 	if hand_title == null:
 		hand_title = get_node_or_null("RoundDataContainer/HandTitle") as Label
-	if pass_pile_button == null:
-		pass_pile_button = get_node_or_null("RoundDataContainer/ActionBar/PassPileButton") as Button
-	if claim_pile_button == null:
-		claim_pile_button = get_node_or_null("RoundDataContainer/ActionBar/ClaimPileButton") as Button
 	if meld_board_button == null:
 		meld_board_button = get_node_or_null("RoundDataContainer/ActionBar/MeldBoardButton") as Button
 	if score_sheet_button == null:
@@ -1171,16 +1164,9 @@ func _escape_bbcode(text: String) -> String:
 func _update_action_buttons_state() -> void:
 	_prune_selected_cards()
 	var round_interactions_blocked: bool = _round_interactions_blocked()
-	var turn_discard_completed: bool = GameManager.turn_discard_completed
 	var can_put_down: bool = _can_local_put_down()
 	var selected_count: int = _selected_cards.size()
 
-	if pass_pile_button != null:
-		pass_pile_button.visible = (not round_interactions_blocked) and _should_show_local_claim_window()
-		pass_pile_button.disabled = round_interactions_blocked or not _can_local_pass_claim_offer()
-	if claim_pile_button != null:
-		claim_pile_button.visible = (not round_interactions_blocked) and _should_show_local_claim_window()
-		claim_pile_button.disabled = round_interactions_blocked or turn_discard_completed or not _can_local_claim_pile()
 	if put_down_button != null:
 		put_down_button.disabled = round_interactions_blocked or not (can_put_down and selected_count > 0)
 	if discard_selected_button != null:
@@ -1189,6 +1175,7 @@ func _update_action_buttons_state() -> void:
 		clear_selection_button.disabled = selected_count <= 0
 	if debug_end_game_button != null:
 		debug_end_game_button.disabled = round_interactions_blocked
+	_update_claim_offer_prompt()
 	_update_turn_pickup_overlay()
 
 func _round_interactions_blocked() -> bool:
@@ -1245,36 +1232,39 @@ func _is_local_players_turn() -> bool:
 	var current_turn_peer_id: int = GameManager.get_current_player_peer_id()
 	return current_turn_peer_id != -1 and current_turn_peer_id == local_peer_id
 
-func _can_local_claim_pile() -> bool:
-	if _round_interactions_blocked():
+func _can_respond_to_claim_offer() -> bool:
+	if _round_interactions_blocked() or not GameManager.claim_window_active:
 		return false
-	if _local_claim_offer_passed:
+	if _submitted_claim_window_id == GameManager.claim_window_id or GameManager.get_claim_offer_seconds_remaining() <= 0.0:
 		return false
-	if not GameManager.claim_window_active:
-		return false
-	return _is_local_peer_eligible_for_claim_offer() and GameManager.claim_offer_peer_id == Network_Manager.get_local_player_seat_id()
-
-func _can_local_pass_claim_offer() -> bool:
-	if _round_interactions_blocked():
-		return false
-	if _local_claim_offer_passed:
-		return false
-	if not GameManager.claim_window_active:
-		return false
-	return _is_local_peer_eligible_for_claim_offer() and GameManager.claim_offer_peer_id == Network_Manager.get_local_player_seat_id()
-
-func _is_local_peer_eligible_for_claim_offer() -> bool:
 	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
-	if local_peer_id <= 0:
+	if local_peer_id <= 0 or GameManager.claim_offer_peer_id != local_peer_id:
 		return false
-	if GameManager.claim_opened_by_peer_id == local_peer_id:
-		return false
-	if not GameManager.claim_eligible_peer_ids.has(local_peer_id):
-		return false
-	return not _is_local_players_turn()
+	return GameManager.claim_eligible_peer_ids.has(local_peer_id)
 
-func _should_show_local_claim_window() -> bool:
-	return not _round_interactions_blocked() and GameManager.claim_window_active and _is_local_peer_eligible_for_claim_offer()
+func _update_claim_offer_prompt() -> void:
+	var offered_card: Card = GameManager.get_discard_top_card()
+	if not _can_respond_to_claim_offer() or offered_card == null:
+		claim_offer_prompt.hide()
+		return
+	claim_offer_card.set_card(offered_card)
+	if not claim_offer_prompt.visible:
+		for popup in [claim_popup, put_down_error_popup, _meld_board_popup, _round_rules_popup, _score_sheet_popup]:
+			if popup != null and popup.visible:
+				popup.hide()
+		if settings_overlay != null and settings_overlay.visible:
+			_close_settings_menu()
+		claim_offer_prompt.show()
+		pass_pile_button.grab_focus()
+	_update_claim_offer_countdown()
+
+func _update_claim_offer_countdown() -> void:
+	if claim_offer_prompt.visible:
+		var remaining: int = ceili(GameManager.get_claim_offer_seconds_remaining())
+		if remaining > 0:
+			claim_offer_timer.text = "%ds to decide" % remaining
+		else:
+			claim_offer_prompt.hide()
 
 func _should_show_turn_pickup_overlay() -> bool:
 	if _round_interactions_blocked():
@@ -1375,21 +1365,25 @@ func _on_take_pile_pressed() -> void:
 		if multiplayer.multiplayer_peer != null:
 			Network_Manager.rpc_id(1, "register_take_from_pile")
 
-func _on_pass_pile_pressed() -> void:
-	if not _can_local_pass_claim_offer():
-		_update_action_buttons_state()
+func _submit_claim_offer(pick_up: bool) -> void:
+	if not claim_offer_prompt.visible or not _can_respond_to_claim_offer():
 		return
-	_local_claim_offer_passed = true
-	_mark_claim_window_passed(Network_Manager.get_local_player_seat_id())
+	var claim_window_id: int = GameManager.claim_window_id
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
+	_submitted_claim_window_id = claim_window_id
+	claim_offer_prompt.hide()
+	if not pick_up:
+		_mark_claim_window_passed(local_peer_id)
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
-			(Network_Manager.handler as ServerHandler).register_pass_pile(local_peer_id)
-	else:
-		if multiplayer.multiplayer_peer != null:
-			Network_Manager.rpc_id(1, "register_pass_pile")
-	_update_action_buttons_state()
-	_update_claim_status_label()
+			var server: ServerHandler = Network_Manager.handler
+			if pick_up:
+				server.register_claim_pile(local_peer_id, claim_window_id)
+			else:
+				server.register_pass_pile(local_peer_id, claim_window_id)
+	elif multiplayer.multiplayer_peer != null:
+		var request: StringName = &"register_claim_pile" if pick_up else &"register_pass_pile"
+		Network_Manager.rpc_id(1, request, claim_window_id)
 
 func _request_discard_card(card_view: CardView) -> void:
 	if card_view == null:
@@ -1451,17 +1445,6 @@ func _on_put_down_pressed() -> void:
 
 func _on_clear_selection_pressed() -> void:
 	_clear_selected_cards()
-
-func _on_claim_pile_pressed() -> void:
-	if claim_pile_button != null:
-		claim_pile_button.disabled = true
-	if multiplayer.is_server() or OS.has_feature("server"):
-		if Network_Manager.handler is ServerHandler:
-			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
-			(Network_Manager.handler as ServerHandler).register_claim_pile(local_peer_id)
-	else:
-		if multiplayer.multiplayer_peer != null:
-			Network_Manager.rpc_id(1, "register_claim_pile")
 
 func _on_meld_board_pressed() -> void:
 	_ensure_meld_board_popup()
@@ -1832,6 +1815,7 @@ func _on_add_selected_to_meld_pressed(meld_id: int) -> void:
 	_refresh_meld_board_if_open()
 
 func _process(_delta: float) -> void:
+	_update_claim_offer_countdown()
 	_update_claim_status_label()
 	_update_claim_window_table()
 	_update_turn_pickup_restore_indicator()
