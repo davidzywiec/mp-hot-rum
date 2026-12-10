@@ -196,7 +196,7 @@ func send_round_update(round: int, current_player_name: String) -> void:
 # ------------------------------
 # NEW: game state snapshot sync
 # ------------------------------
-@rpc
+@rpc("authority", "reliable")
 func receive_game_state(state: Dictionary) -> void:
 	emit_signal("game_state_updated", state)
 
@@ -237,7 +237,7 @@ func send_private_put_down_buffer(peer_id: int, cards_data: Array) -> void:
 		GameManager.apply_private_put_down_buffer(cards_data)
 		emit_signal("private_put_down_buffer_updated", cards_data)
 
-@rpc
+@rpc("authority", "reliable")
 func receive_pile_claimed_notification(claimant_peer_id: int, card_data: Dictionary, extra_card_drawn: bool) -> void:
 	emit_signal("pile_claimed_notification", claimant_peer_id, card_data, extra_card_drawn)
 

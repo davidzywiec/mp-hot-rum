@@ -678,20 +678,20 @@ func register_take_from_pile(peer_id: int) -> void:
 	})
 	_apply_turn_flow_result(result)
 
-func register_pass_pile(peer_id: int) -> void:
-	if not _ensure_game_manager_bound():
-		return
-	var result: Dictionary = _ensure_turn_flow().apply_move(peer_id, {
-		"type": "pass_claim"
-	})
-	_apply_turn_flow_result(result)
+func register_pass_pile(peer_id: int, expected_claim_window_id: int = -1) -> void:
+	_register_claim_action(peer_id, expected_claim_window_id, TurnFlow.MOVE_PASS_CLAIM)
 
-func register_claim_pile(peer_id: int) -> void:
+func register_claim_pile(peer_id: int, expected_claim_window_id: int = -1) -> void:
+	_register_claim_action(peer_id, expected_claim_window_id, TurnFlow.MOVE_CLAIM_PILE)
+
+func _register_claim_action(peer_id: int, expected_claim_window_id: int, action: String) -> void:
 	if not _ensure_game_manager_bound():
 		return
-	var result: Dictionary = _ensure_turn_flow().apply_move(peer_id, {
-		"type": "claim_pile"
-	})
+	if expected_claim_window_id != -1 and expected_claim_window_id != game_manager.claim_window_id:
+		return
+	if game_manager.claim_offer_deadline_msec > 0 and Time.get_ticks_msec() >= game_manager.claim_offer_deadline_msec:
+		return
+	var result: Dictionary = _ensure_turn_flow().apply_move(peer_id, {"type": action})
 	_apply_turn_flow_result(result)
 
 # Called when a player disconnects
@@ -793,6 +793,7 @@ func _broadcast_game_state() -> void:
 		"claim_window_id": game_manager.claim_window_id,
 		"claim_offer_peer_id": _current_claim_offer_peer_id(),
 		"claim_deadline_unix": game_manager.claim_deadline_unix,
+		"claim_offer_seconds_remaining": game_manager.get_claim_offer_seconds_remaining(),
 		"claim_opened_by_peer_id": game_manager.claim_opened_by_peer_id,
 		"claim_eligible_peer_ids": claim_eligible_peer_ids,
 		"claim_passed_peer_ids": claim_passed_peer_ids,
@@ -1237,12 +1238,15 @@ func _apply_turn_flow_result(result: Dictionary) -> bool:
 func _schedule_claim_offer_timeout() -> void:
 	if game_manager == null or not game_manager.claim_window_active:
 		return
+	game_manager.claim_offer_deadline_msec = 0
 	var offer_peer_id: int = int(game_manager.claim_offer_peer_id)
 	if offer_peer_id <= 0:
 		return
-	var offer_seconds: float = float(_ensure_turn_flow().claim_offer_timeout_seconds(Time.get_unix_time_from_system()))
+	var now_unix: float = Time.get_unix_time_from_system()
+	var offer_seconds: float = _ensure_turn_flow().claim_offer_timeout_seconds(now_unix)
 	if offer_seconds <= 0.0:
 		return
+	game_manager.claim_offer_deadline_msec = Time.get_ticks_msec() + ceili(offer_seconds * 1000.0)
 	var claim_id: int = int(game_manager.claim_window_id)
 	var offer_timer: SceneTreeTimer = get_tree().create_timer(offer_seconds, false)
 	offer_timer.timeout.connect(func ():

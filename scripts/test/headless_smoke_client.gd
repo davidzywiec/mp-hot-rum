@@ -144,7 +144,7 @@ func _on_game_state_updated(state: Dictionary) -> void:
 		var offer_peer_id: int = int(latest_state.get("claim_offer_peer_id", multiplayer.get_unique_id()))
 		if claim_window_id != passed_claim_window_id and offer_peer_id == multiplayer.get_unique_id():
 			passed_claim_window_id = claim_window_id
-			Network_Manager.rpc_id(1, "register_pass_pile")
+			Network_Manager.rpc_id(1, "register_pass_pile", claim_window_id)
 	if turn_peer_id != -1 and previous_peer_id == turn_peer_id and current_peer_id != -1 and current_peer_id != turn_peer_id:
 		observed_turn_advance = true
 		next_turn_peer_id = current_peer_id

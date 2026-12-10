@@ -177,12 +177,12 @@ func register_take_from_pile() -> void:
 		if sender_peer_id >= 0:
 			handler.register_take_from_pile(sender_peer_id)
 
-@rpc("any_peer")
-func register_pass_pile() -> void:
+@rpc("any_peer", "reliable")
+func register_pass_pile(claim_window_id: int) -> void:
 	if handler is ServerHandler:
 		var sender_peer_id: int = _server_sender_seat_id()
-		if sender_peer_id >= 0:
-			handler.register_pass_pile(sender_peer_id)
+		if sender_peer_id >= 0 and claim_window_id > 0:
+			handler.register_pass_pile(sender_peer_id, claim_window_id)
 
 @rpc("any_peer")
 func register_discard_card(card_data: Dictionary) -> void:
@@ -205,12 +205,12 @@ func register_add_to_meld(meld_id: int, card_data: Dictionary) -> void:
 		if sender_peer_id >= 0:
 			handler.register_add_to_meld(sender_peer_id, meld_id, card_data)
 
-@rpc("any_peer")
-func register_claim_pile() -> void:
+@rpc("any_peer", "reliable")
+func register_claim_pile(claim_window_id: int) -> void:
 	if handler is ServerHandler:
 		var sender_peer_id: int = _server_sender_seat_id()
-		if sender_peer_id >= 0:
-			handler.register_claim_pile(sender_peer_id)
+		if sender_peer_id >= 0 and claim_window_id > 0:
+			handler.register_claim_pile(sender_peer_id, claim_window_id)
 
 @rpc("any_peer")
 func register_play_again(wants_play_again: bool = true) -> void:

@@ -17,6 +17,7 @@ var discard_pile: Array[Card] = []
 var public_card_history: Array = []
 var claim_window_active: bool = false
 var claim_deadline_unix: float = 0.0
+var claim_offer_deadline_msec: int = 0
 var claim_opened_by_peer_id: int = -1
 var claim_offer_peer_id: int = -1
 var claim_window_id: int = 0
@@ -493,9 +494,23 @@ func open_claim_window(opened_by_peer_id: int, duration_seconds: int) -> int:
 	claim_last_passed_peer_id = -1
 	return claim_window_id
 
+func get_claim_offer_seconds_remaining() -> float:
+	return maxf(0.0, float(claim_offer_deadline_msec - Time.get_ticks_msec()) / 1000.0)
+
+func _sync_claim_offer_timing(seconds_remaining: float, same_offer: bool) -> void:
+	if not claim_window_active or seconds_remaining <= 0.0:
+		claim_offer_deadline_msec = 0
+		return
+	# Count down from the server's remaining time without comparing machine clocks.
+	var received_deadline: int = Time.get_ticks_msec() + ceili(seconds_remaining * 1000.0)
+	if same_offer and claim_offer_deadline_msec > 0:
+		received_deadline = mini(received_deadline, claim_offer_deadline_msec)
+	claim_offer_deadline_msec = received_deadline
+
 func clear_claim_window() -> void:
 	claim_window_active = false
 	claim_deadline_unix = 0.0
+	claim_offer_deadline_msec = 0
 	claim_opened_by_peer_id = -1
 	claim_offer_peer_id = -1
 	claim_eligible_peer_ids.clear()
@@ -1003,10 +1018,14 @@ func apply_game_state(state: Dictionary) -> void:
 	current_player_peer_id = int(state.get("current_player_peer_id", -1))
 	starting_player_index = int(state.get("starting_player_index", starting_player_index))
 	claim_window_active = bool(state.get("claim_window_active", false))
-	claim_window_id = int(state.get("claim_window_id", claim_window_id))
+	var next_claim_window_id: int = int(state.get("claim_window_id", claim_window_id))
+	var next_offer_peer_id: int = int(state.get("claim_offer_peer_id", -1))
+	var same_offer: bool = next_claim_window_id == claim_window_id and next_offer_peer_id == claim_offer_peer_id
+	claim_window_id = next_claim_window_id
 	claim_deadline_unix = float(state.get("claim_deadline_unix", 0.0))
+	_sync_claim_offer_timing(float(state.get("claim_offer_seconds_remaining", 0.0)), same_offer)
 	claim_opened_by_peer_id = int(state.get("claim_opened_by_peer_id", -1))
-	claim_offer_peer_id = int(state.get("claim_offer_peer_id", -1))
+	claim_offer_peer_id = next_offer_peer_id
 	claim_eligible_peer_ids.clear()
 	for raw_peer_id in state.get("claim_eligible_peer_ids", []):
 		claim_eligible_peer_ids.append(int(raw_peer_id))
