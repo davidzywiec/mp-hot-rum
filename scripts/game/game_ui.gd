@@ -9,13 +9,16 @@ extends Control
 @onready var decline_discard_button: Button = $PickupPrompt/Panel/Margin/Content/Actions/DeclineDiscardButton
 @onready var take_discard_button: Button = $PickupPrompt/Panel/Margin/Content/Actions/TakeDiscardButton
 @onready var turn_pickup_minimize_button: Button = $PickupPrompt/Panel/Margin/Content/MinimizeButton
+@onready var meld_board: PanelContainer = $RoundDataContainer/MeldBoard
+@onready var meld_board_empty: Label = $RoundDataContainer/MeldBoard/Margin/Content/Empty
+@onready var meld_board_scroll: ScrollContainer = $RoundDataContainer/MeldBoard/Margin/Content/Scroll
+@onready var meld_board_rows: VBoxContainer = $RoundDataContainer/MeldBoard/Margin/Content/Scroll/Rows
 
 var hand_scroll: ScrollContainer = null
 var hand_container: HBoxContainer = null
 var hand_title: Label = null
 var hand_goal_label: Label = null
 var hand_count_label: Label = null
-var meld_board_button: Button = null
 var score_sheet_button: Button = null
 var round_rules_button: Button = null
 var debug_end_game_button: Button = null
@@ -62,6 +65,7 @@ const CARD_VIEW_SCENE: PackedScene = preload("res://scenes/game/CardView.tscn")
 const BASE_HAND_SPACING: float = 4.0
 const HAND_CARD_SPACING: float = 5.0
 const STAGED_CARD_SCALE: float = 0.55
+const MELD_CARD_SCALE: float = 0.36
 const PILE_CARD_SCALE: float = 1.0
 const TURN_DEBUG: bool = true
 const PUT_DOWN_ERROR_DISPLAY_MS: int = 4500
@@ -79,9 +83,8 @@ var _drag_mouse_offset: Vector2 = Vector2.ZERO
 var _selected_cards: Array[CardView] = []
 var _put_down_error_text: String = ""
 var _put_down_error_until_msec: int = 0
-var _meld_board_popup: AcceptDialog = null
-var _meld_board_scroll: ScrollContainer = null
-var _meld_board_list: VBoxContainer = null
+var _displayed_melds: Array[Dictionary] = []
+var _meld_add_buttons: Array[Button] = []
 var _score_sheet_popup: AcceptDialog = null
 var _score_sheet_title_label: Label = null
 var _score_sheet_leader_bar: HBoxContainer = null
@@ -109,8 +112,6 @@ func _ready() -> void:
 	decline_discard_button.pressed.connect(_on_pickup_prompt_pressed.bind(false))
 	take_discard_button.pressed.connect(_on_pickup_prompt_pressed.bind(true))
 	turn_pickup_minimize_button.pressed.connect(_set_turn_pickup_minimized.bind(true))
-	if meld_board_button != null:
-		meld_board_button.pressed.connect(_on_meld_board_pressed)
 	if score_sheet_button != null:
 		score_sheet_button.pressed.connect(_on_score_sheet_pressed)
 	if round_rules_button != null:
@@ -136,7 +137,11 @@ func _ready() -> void:
 	_update_action_buttons_state()
 	_update_claim_status_label()
 	_update_claim_window_table()
-	_refresh_meld_board_if_open()
+	staged_panel.visibility_changed.connect(_update_meld_board_layout)
+	staged_panel.item_rect_changed.connect(_update_meld_board_layout)
+	claim_status_label.item_rect_changed.connect(_update_meld_board_layout)
+	_update_meld_board_layout()
+	_refresh_meld_board()
 	_update_pile_view()
 	_update_round_rules_ui()
 	_refresh_settings_round_rules()
@@ -178,7 +183,7 @@ func _on_game_state_updated(state: Dictionary) -> void:
 	_update_round_summary_overlay()
 	_update_game_over_overlay()
 	_update_staged_put_down_ui()
-	_refresh_meld_board_if_open()
+	_refresh_meld_board()
 	_refresh_score_sheet_if_open()
 	_debug_turn_state("game_state_updated_post")
 
@@ -212,7 +217,6 @@ func update_round_ui(round: int, current_player_name: String) -> void:
 func _on_private_hand_updated(_cards: Array) -> void:
 	_render_local_hand()
 	_update_staged_put_down_ui()
-	_refresh_meld_board_if_open()
 
 func _on_private_put_down_buffer_updated(_cards_data: Array) -> void:
 	_update_staged_put_down_ui()
@@ -633,7 +637,6 @@ func _resolve_hand_nodes() -> void:
 	hand_title = get_node_or_null("RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header/HandTitle") as Label
 	hand_goal_label = get_node_or_null("RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header/HandGoalLabel") as Label
 	hand_count_label = get_node_or_null("RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header/HandCountLabel") as Label
-	meld_board_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/MeldBoardButton") as Button
 	score_sheet_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/ScoreSheetButton") as Button
 	round_rules_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/RoundRulesButton") as Button
 	debug_end_game_button = get_node_or_null("RoundDataContainer/BottomControlsBar/ActionBar/DebugEndGameButton") as Button
@@ -674,8 +677,6 @@ func _resolve_hand_nodes() -> void:
 	# Backward-compatible fallback if a scene still uses direct HandContainer.
 	if hand_title == null:
 		hand_title = get_node_or_null("RoundDataContainer/HandTitle") as Label
-	if meld_board_button == null:
-		meld_board_button = get_node_or_null("RoundDataContainer/ActionBar/MeldBoardButton") as Button
 	if score_sheet_button == null:
 		score_sheet_button = get_node_or_null("RoundDataContainer/ActionBar/ScoreSheetButton") as Button
 	if round_rules_button == null:
@@ -739,7 +740,6 @@ func _toggle_selected_card(card_view: CardView) -> void:
 		_selected_cards.append(card_view)
 	_update_action_buttons_state()
 	_update_claim_status_label()
-	_refresh_meld_board_if_open()
 
 func _prune_selected_cards() -> void:
 	var next_selected: Array[CardView] = []
@@ -761,7 +761,6 @@ func _clear_selected_cards(update_ui: bool = true) -> void:
 	if update_ui:
 		_update_action_buttons_state()
 		_update_claim_status_label()
-		_refresh_meld_board_if_open()
 
 func _selected_cards_payload() -> Array:
 	_prune_selected_cards()
@@ -1157,6 +1156,7 @@ func _update_action_buttons_state() -> void:
 		clear_selection_button.disabled = selected_count <= 0
 	if debug_end_game_button != null:
 		debug_end_game_button.disabled = round_interactions_blocked
+	_update_meld_add_buttons()
 	_update_pickup_prompt()
 
 func _round_interactions_blocked() -> bool:
@@ -1250,7 +1250,7 @@ func _update_pickup_prompt() -> void:
 	turn_pickup_minimize_button.visible = not is_claim_offer
 	pickup_prompt.show()
 	if opening and is_claim_offer:
-		for popup in [claim_popup, put_down_error_popup, _meld_board_popup, _round_rules_popup, _score_sheet_popup]:
+		for popup in [claim_popup, put_down_error_popup, _round_rules_popup, _score_sheet_popup]:
 			if popup != null and popup.visible:
 				popup.hide()
 		if settings_overlay != null and settings_overlay.visible:
@@ -1384,12 +1384,6 @@ func _on_put_down_pressed() -> void:
 func _on_clear_selection_pressed() -> void:
 	_clear_selected_cards()
 
-func _on_meld_board_pressed() -> void:
-	_ensure_meld_board_popup()
-	_refresh_meld_board()
-	if _meld_board_popup != null:
-		_meld_board_popup.popup_centered(Vector2i(760, 420))
-
 func _on_score_sheet_pressed() -> void:
 	_ensure_score_sheet_popup()
 	_refresh_score_sheet_popup()
@@ -1451,13 +1445,6 @@ func _on_next_round_pressed() -> void:
 func _on_leave_game_pressed() -> void:
 	_disconnect_and_return_to_menu()
 
-func _refresh_meld_board_if_open() -> void:
-	if _meld_board_popup == null:
-		return
-	if not _meld_board_popup.visible:
-		return
-	_refresh_meld_board()
-
 func _refresh_score_sheet_if_open() -> void:
 	if _score_sheet_popup == null:
 		return
@@ -1485,29 +1472,6 @@ func _update_debug_controls_visibility() -> void:
 	if debug_end_game_button == null:
 		return
 	debug_end_game_button.visible = bool(ProjectSettings.get_setting(DEBUG_UI_SETTING_PATH, false))
-
-func _ensure_meld_board_popup() -> void:
-	if _meld_board_popup != null:
-		return
-	var popup: AcceptDialog = AcceptDialog.new()
-	popup.title = "Meld Board"
-	popup.exclusive = false
-	_style_popup(popup)
-	var scroll: ScrollContainer = ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(720, 320)
-	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
-	var list: VBoxContainer = VBoxContainer.new()
-	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	list.add_theme_constant_override("separation", 8)
-	scroll.add_child(list)
-	popup.add_child(scroll)
-	add_child(popup)
-	_apply_card_button_theme_to_tree(popup)
-	_meld_board_popup = popup
-	_meld_board_scroll = scroll
-	_meld_board_list = list
 
 func _ensure_score_sheet_popup() -> void:
 	if _score_sheet_popup != null:
@@ -1634,60 +1598,71 @@ func _refresh_score_sheet_popup() -> void:
 			continue
 		_score_sheet_rows.add_child(_build_round_summary_row(raw_row as Dictionary, Network_Manager.get_local_player_seat_id()))
 
+func _update_meld_board_layout() -> void:
+	var bottom_edge: float = claim_status_label.position.y
+	if staged_panel.visible:
+		bottom_edge = minf(bottom_edge, staged_panel.position.y)
+	var play_area: Control = meld_board.get_parent() as Control
+	meld_board.offset_bottom = bottom_edge - play_area.size.y - 8.0
+
 func _refresh_meld_board() -> void:
-	if _meld_board_list == null:
-		return
-	for child in _meld_board_list.get_children():
-		child.queue_free()
-
-	var melds: Array = GameManager.get_public_melds()
-	if melds.is_empty():
-		var empty_label: Label = Label.new()
-		empty_label.text = "No melds are down yet."
-		empty_label.add_theme_color_override("font_color", MDTheme.TEXT_PRIMARY)
-		_meld_board_list.add_child(empty_label)
-		return
-
-	for raw_meld in melds:
-		if typeof(raw_meld) != TYPE_DICTIONARY:
+	var melds: Array[Dictionary] = []
+	for raw_meld in GameManager.get_public_melds():
+		if not raw_meld is Dictionary or int(raw_meld.get("meld_id", -1)) < 0:
 			continue
 		var meld_data: Dictionary = raw_meld
-		var meld_id: int = int(meld_data.get("meld_id", -1))
-		if meld_id < 0:
-			continue
-		var owner_peer_id: int = int(meld_data.get("owner_peer_id", -1))
-		var owner_name: String = _player_name_from_peer_id(owner_peer_id)
-		var type_text: String = _meld_type_text(meld_data)
-		var cards_text: String = _meld_cards_text(meld_data)
+		meld_data["owner_name"] = _player_name_from_peer_id(int(meld_data.get("owner_peer_id", -1)))
+		melds.append(meld_data)
+	if melds == _displayed_melds:
+		return
+	_displayed_melds = melds
+	_meld_add_buttons.clear()
+	for row in meld_board_rows.get_children():
+		meld_board_rows.remove_child(row)
+		row.queue_free()
+	meld_board_empty.visible = melds.is_empty()
+	meld_board_scroll.visible = not melds.is_empty()
+	for meld_data in melds:
+		_add_meld_board_row(meld_data)
+	_update_meld_add_buttons()
 
-		var panel: PanelContainer = PanelContainer.new()
-		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		MDTheme.apply_panel_container(panel)
-		var content: VBoxContainer = VBoxContainer.new()
-		content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		content.add_theme_constant_override("separation", 6)
-		panel.add_child(content)
+func _add_meld_board_row(meld_data: Dictionary) -> void:
+	var panel: PanelContainer = PanelContainer.new()
+	MDTheme.apply_panel_container(panel)
+	var content: VBoxContainer = VBoxContainer.new()
+	content.add_theme_constant_override("separation", 4)
+	panel.add_child(content)
+	var header: HBoxContainer = HBoxContainer.new()
+	content.add_child(header)
 
-		var header: Label = Label.new()
-		header.text = "%s - %s (Meld #%d)" % [owner_name, type_text, meld_id]
-		header.add_theme_color_override("font_color", MDTheme.TEXT_PRIMARY)
-		content.add_child(header)
+	var owner: Label = Label.new()
+	owner.text = "%s · %s" % [meld_data["owner_name"], _meld_type_text(meld_data)]
+	owner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	owner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(owner)
 
-		var cards_label: Label = Label.new()
-		cards_label.text = "Cards: %s" % cards_text
-		cards_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		cards_label.add_theme_color_override("font_color", MDTheme.TEXT_PRIMARY)
-		content.add_child(cards_label)
+	var add_button: Button = Button.new()
+	add_button.text = "Add Selected"
+	add_button.pressed.connect(_on_add_selected_to_meld_pressed.bind(int(meld_data["meld_id"])))
+	_style_card_button(add_button)
+	header.add_child(add_button)
+	_meld_add_buttons.append(add_button)
 
-		if _can_local_add_to_meld(meld_data):
-			var add_button: Button = Button.new()
-			add_button.text = "Add Selected"
-			add_button.disabled = _selected_cards_payload().size() != 1
-			add_button.pressed.connect(_on_add_selected_to_meld_pressed.bind(meld_id))
-			_style_card_button(add_button)
-			content.add_child(add_button)
-
-		_meld_board_list.add_child(panel)
+	var cards: HFlowContainer = HFlowContainer.new()
+	cards.add_theme_constant_override("h_separation", 4)
+	cards.add_theme_constant_override("v_separation", 4)
+	content.add_child(cards)
+	var raw_cards: Variant = meld_data.get("cards_data", [])
+	if raw_cards is Array:
+		for raw_card in raw_cards:
+			if not raw_card is Dictionary:
+				continue
+			var card_view: CardView = CARD_VIEW_SCENE.instantiate() as CardView
+			card_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			card_view.set_card(Card.from_dict(raw_card))
+			card_view.apply_scale_ratio(MELD_CARD_SCALE)
+			cards.add_child(card_view)
+	meld_board_rows.add_child(panel)
 
 func _meld_type_text(meld_data: Dictionary) -> String:
 	var group_type: String = str(meld_data.get("group_type", ""))
@@ -1701,46 +1676,22 @@ func _meld_type_text(meld_data: Dictionary) -> String:
 		_:
 			return "Meld"
 
-func _meld_cards_text(meld_data: Dictionary) -> String:
-	var cards_data_variant: Variant = meld_data.get("cards_data", [])
-	if typeof(cards_data_variant) != TYPE_ARRAY:
-		return "(invalid)"
-	var cards_data: Array = cards_data_variant
-	var parts: Array[String] = []
-	for raw_card in cards_data:
-		if typeof(raw_card) != TYPE_DICTIONARY:
-			continue
-		var card_dict: Dictionary = raw_card
-		var card: Card = Card.from_dict(card_dict)
-		parts.append(_card_to_short_text(card))
-	if parts.is_empty():
-		return "(none)"
-	var out: String = ""
-	for i in range(parts.size()):
-		if i > 0:
-			out += ", "
-		out += parts[i]
-	return out
-
-func _can_local_add_to_meld(meld_data: Dictionary) -> bool:
-	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
-	if local_peer_id <= 0:
-		return false
-	var meld_id: int = int(meld_data.get("meld_id", -1))
-	if meld_id < 0:
-		return false
-	return _can_local_add_to_meld_state()
+func _update_meld_add_buttons() -> void:
+	var can_add: bool = _can_local_add_to_meld_state()
+	for button in _meld_add_buttons:
+		button.visible = can_add
+		button.disabled = not can_add or _selected_cards.size() != 1
 
 func _on_add_selected_to_meld_pressed(meld_id: int) -> void:
+	if not _can_local_add_to_meld_state():
+		return
 	var payload: Array = _selected_cards_payload()
 	if payload.size() != 1:
 		_on_put_down_error("Select exactly one card to add to a meld.")
-		_refresh_meld_board_if_open()
 		return
 	var card_variant: Variant = payload[0]
 	if typeof(card_variant) != TYPE_DICTIONARY:
 		_on_put_down_error("Selected card payload is invalid.")
-		_refresh_meld_board_if_open()
 		return
 	var card_dict: Dictionary = card_variant
 	if multiplayer.is_server() or OS.has_feature("server"):
@@ -1750,7 +1701,6 @@ func _on_add_selected_to_meld_pressed(meld_id: int) -> void:
 	else:
 		if multiplayer.multiplayer_peer != null:
 			Network_Manager.rpc_id(1, "register_add_to_meld", meld_id, card_dict)
-	_refresh_meld_board_if_open()
 
 func _process(_delta: float) -> void:
 	_update_claim_offer_countdown()
