@@ -198,6 +198,13 @@ func register_put_down(cards_data: Array) -> void:
 		if sender_peer_id >= 0:
 			handler.register_put_down(sender_peer_id, cards_data)
 
+@rpc("any_peer", "reliable")
+func confirm_put_down(round_number: int, groups: Array) -> void:
+	if handler is ServerHandler:
+		var sender_peer_id: int = _server_sender_seat_id()
+		if sender_peer_id >= 0:
+			handler.confirm_put_down(sender_peer_id, round_number, groups)
+
 @rpc("any_peer")
 func register_add_to_meld(meld_id: int, card_data: Dictionary) -> void:
 	if handler is ServerHandler:

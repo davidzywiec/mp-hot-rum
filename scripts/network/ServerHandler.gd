@@ -505,17 +505,66 @@ func register_draw_from_deck(peer_id: int) -> void:
 	})
 	_apply_turn_flow_result(result)
 
-func register_put_down(peer_id: int, cards_data: Array) -> void:
+func _can_submit_put_down(peer_id: int) -> bool:
 	if not _ensure_game_manager_bound():
-		return
+		return false
 	var gate_result: Dictionary = _ensure_turn_flow().apply_move(peer_id, {
 		"type": "put_down_gate"
 	})
 	if not bool(gate_result.get("ok", false)):
 		_reject_put_down(peer_id, str(gate_result.get("reason", "Cannot put down right now.")))
-		return
+		return false
 	if game_manager.has_player_put_down(peer_id):
 		_reject_put_down(peer_id, "You already completed put down for this round.")
+		return false
+	return true
+
+func confirm_put_down(peer_id: int, round_number: int, groups: Array) -> void:
+	if not _can_submit_put_down(peer_id):
+		return
+	if round_number != game_manager.round_number:
+		_reject_put_down(peer_id, "The draft belongs to a previous Round.")
+		return
+	var requirement: Dictionary = game_manager.get_current_round_requirement_dict()
+	var hand: Array[Card] = game_manager.get_hand_cards_for_peer(peer_id)
+	if groups.size() != PutDownDraft.required_slots(requirement).size():
+		_reject_put_down(peer_id, "The draft must fill the current Round's Meld slots.")
+		return
+	var layout: Array[Array] = []
+	var flat_cards: Array = []
+	for raw_group in groups:
+		if not raw_group is Array or raw_group.size() + flat_cards.size() > hand.size():
+			_reject_put_down(peer_id, "The draft contains invalid cards.")
+			return
+		var cards: Array[Card] = []
+		_build_signature_counts_from_dicts(raw_group, cards)
+		if cards.size() != raw_group.size():
+			_reject_put_down(peer_id, "The draft contains invalid cards.")
+			return
+		layout.append(cards)
+		flat_cards.append_array(cards)
+	if not _signature_counts_subset(_build_signature_counts_from_cards(flat_cards), _build_signature_counts_from_cards(hand)):
+		_reject_put_down(peer_id, "The draft contains cards you do not have in your Hand.")
+		return
+	var validation: Dictionary = PutDownDraft.validate_layout(layout, requirement, hand.size())
+	if not validation["ok"]:
+		_reject_put_down(peer_id, validation["reason"])
+		return
+
+	game_manager.reset_put_down_progress_for_peer(peer_id)
+	for index in layout.size():
+		var group: Dictionary = validation["groups"][index]
+		var cards_data: Array[Dictionary] = []
+		for card in layout[index]:
+			cards_data.append(card.to_dict())
+		_stage_put_down_group(peer_id, cards_data, group)
+	if not _finalize_put_down(peer_id):
+		return
+	_send_private_put_down_buffer_to_peer(peer_id)
+	_broadcast_game_state()
+
+func register_put_down(peer_id: int, cards_data: Array) -> void:
+	if not _can_submit_put_down(peer_id):
 		return
 	if cards_data.is_empty():
 		_reject_put_down(peer_id, "Select cards first.")
@@ -557,39 +606,12 @@ func register_put_down(peer_id: int, cards_data: Array) -> void:
 		_reject_put_down(peer_id, str(validation.get("reason", "Invalid meld for this round.")))
 		return
 
-	var group_type: String = str(validation.get("group_type", ""))
-	var set_number: int = int(validation.get("set_number", -1))
-	var run_suit: int = int(validation.get("run_suit", -1))
-	game_manager.append_put_down_buffer_for_peer(peer_id, cards_data)
-	game_manager.append_put_down_group_buffer_for_peer(peer_id, group_type, set_number, run_suit, cards_data)
-	game_manager.record_put_down_group(peer_id, group_type, set_number, run_suit)
+	_stage_put_down_group(peer_id, cards_data, validation)
 	var put_down_complete: bool = game_manager.staged_put_down_is_complete_for_peer(peer_id)
 	game_manager.set_player_put_down(peer_id, false)
 
-	if put_down_complete:
-		var all_staged_cards_data: Array = game_manager.get_put_down_buffer_for_peer(peer_id)
-		var removed_cards: Array[Card] = game_manager.remove_cards_from_peer_hand(peer_id, all_staged_cards_data)
-		if removed_cards.size() != all_staged_cards_data.size():
-			_reject_put_down(peer_id, "Could not finalize put down from staged melds.")
-			game_manager.reset_put_down_progress_for_peer(peer_id)
-			_send_private_put_down_buffer_to_peer(peer_id)
-			_broadcast_game_state()
-			return
-		var committed_meld_count: int = game_manager.commit_staged_put_down_groups_for_peer(peer_id)
-		if committed_meld_count <= 0:
-			_reject_put_down(peer_id, "Could not finalize meld slots.")
-			game_manager.reset_put_down_progress_for_peer(peer_id)
-			_send_private_put_down_buffer_to_peer(peer_id)
-			_broadcast_game_state()
-			return
-		game_manager.clear_put_down_buffer_for_peer(peer_id)
-		game_manager.set_player_put_down(peer_id, true)
-		_send_private_hand_to_peer(peer_id)
-
-		var remaining_cards: int = game_manager.get_hand_size_for_peer(peer_id)
-		if remaining_cards <= 0:
-			_handle_round_finished(peer_id, "Peer %s put down their final cards. Round is over." % str(peer_id))
-			return
+	if put_down_complete and not _finalize_put_down(peer_id):
+		return
 
 	var staged_size: int = game_manager.get_put_down_buffer_size_for_peer(peer_id)
 	_send_private_put_down_buffer_to_peer(peer_id)
@@ -597,6 +619,31 @@ func register_put_down(peer_id: int, cards_data: Array) -> void:
 		str(peer_id), selected_cards.size(), str(put_down_complete), staged_size
 	])
 	_broadcast_game_state()
+
+func _stage_put_down_group(peer_id: int, cards_data: Array, validation: Dictionary) -> void:
+	var group_type: String = str(validation.get("group_type", ""))
+	var set_number: int = int(validation.get("set_number", -1))
+	var run_suit: int = int(validation.get("run_suit", -1))
+	game_manager.append_put_down_buffer_for_peer(peer_id, cards_data)
+	game_manager.append_put_down_group_buffer_for_peer(peer_id, group_type, set_number, run_suit, cards_data)
+	game_manager.record_put_down_group(peer_id, group_type, set_number, run_suit)
+
+func _finalize_put_down(peer_id: int) -> bool:
+	var cards_data: Array = game_manager.get_put_down_buffer_for_peer(peer_id)
+	var removed: Array[Card] = game_manager.remove_cards_from_peer_hand(peer_id, cards_data)
+	if removed.size() != cards_data.size() or game_manager.commit_staged_put_down_groups_for_peer(peer_id) <= 0:
+		_reject_put_down(peer_id, "Could not finalize the staged Melds.")
+		game_manager.reset_put_down_progress_for_peer(peer_id)
+		_send_private_put_down_buffer_to_peer(peer_id)
+		_broadcast_game_state()
+		return false
+	game_manager.clear_put_down_buffer_for_peer(peer_id)
+	game_manager.set_player_put_down(peer_id, true)
+	_send_private_hand_to_peer(peer_id)
+	if game_manager.get_hand_size_for_peer(peer_id) == 0:
+		_handle_round_finished(peer_id, "Peer %s put down their final cards. Round is over." % str(peer_id))
+		return false
+	return true
 
 func register_add_to_meld(peer_id: int, meld_id: int, card_data: Dictionary) -> void:
 	if not _ensure_game_manager_bound():
@@ -964,7 +1011,12 @@ func _send_private_put_down_buffer_to_peer(peer_id: int) -> void:
 
 func _reject_put_down(peer_id: int, reason: String) -> void:
 	_log("Put-down rejected for %s: %s" % [str(peer_id), reason])
-	Game_State_Manager.send_put_down_error(peer_id, reason)
+	var player: Player = players.get(peer_id) as Player
+	if player == null or not player.is_connected or multiplayer.multiplayer_peer == null:
+		return
+	var connection_peer_id: int = player.connection_peer_id
+	if multiplayer.get_unique_id() == connection_peer_id or multiplayer.get_peers().has(connection_peer_id):
+		Game_State_Manager.send_put_down_error(connection_peer_id, reason)
 
 func _handle_round_finished(finishing_peer_id: int, finish_message: String) -> void:
 	if game_manager == null:

@@ -13,6 +13,7 @@ extends Control
 @onready var meld_board_empty: Label = $RoundDataContainer/MeldBoard/Margin/Content/Empty
 @onready var meld_board_scroll: ScrollContainer = $RoundDataContainer/MeldBoard/Margin/Content/Scroll
 @onready var meld_board_rows: VBoxContainer = $RoundDataContainer/MeldBoard/Margin/Content/Scroll/Rows
+@onready var put_down_draft: PutDownDraftPanel = $PutDownDraftPanel
 
 var hand_scroll: ScrollContainer = null
 var hand_container: HBoxContainer = null
@@ -120,6 +121,8 @@ func _ready() -> void:
 		debug_end_game_button.pressed.connect(_on_debug_end_game_pressed)
 	if put_down_button != null:
 		put_down_button.pressed.connect(_on_put_down_pressed)
+	put_down_draft.membership_changed.connect(_render_local_hand)
+	put_down_draft.confirmed.connect(_confirm_put_down_draft)
 	if discard_selected_button != null:
 		discard_selected_button.pressed.connect(_on_discard_selected_pressed)
 	if clear_selection_button != null:
@@ -163,6 +166,9 @@ func _ready() -> void:
 
 func _on_game_state_updated(state: Dictionary) -> void:
 	GameManager.apply_game_state(state)
+	if put_down_draft.visible and not _can_local_put_down():
+		put_down_draft.clear()
+		_render_local_hand()
 	var claim_last_passed_peer_id: int = int(state.get("claim_last_passed_peer_id", -1))
 	if claim_last_passed_peer_id != -1:
 		_mark_claim_window_passed(claim_last_passed_peer_id)
@@ -240,6 +246,7 @@ func _render_local_hand() -> void:
 		hand_title.text = "Your Hand"
 	if hand_count_label != null:
 		hand_count_label.text = "%d cards" % cards.size()
+	var drafted_cards: Array[Card] = put_down_draft.get_cards()
 	for c in cards:
 		if not (c is Card):
 			continue
@@ -249,6 +256,12 @@ func _render_local_hand() -> void:
 		hand_container.add_child(card_view)
 		card_view.set_card(c)
 		card_view.apply_scale_ratio(1.0)
+		for index in drafted_cards.size():
+			if drafted_cards[index].to_dict() == c.to_dict():
+				drafted_cards.remove_at(index)
+				card_view.set_meta("in_put_down_draft", true)
+				card_view.modulate.a = 0.4
+				break
 		card_view.gui_input.connect(_on_card_gui_input.bind(card_view))
 	hand_container.add_theme_constant_override("separation", int(HAND_CARD_SPACING))
 	if hand_scroll != null:
@@ -727,7 +740,7 @@ func _update_staged_put_down_ui() -> void:
 		staged_scroll.scroll_horizontal = 0
 
 func _toggle_selected_card(card_view: CardView) -> void:
-	if card_view == null:
+	if card_view == null or card_view.has_meta("in_put_down_draft"):
 		return
 	if not _can_local_select_cards():
 		return
@@ -872,7 +885,7 @@ func _build_round_rules_text() -> String:
 	if local_peer_id > 0 and GameManager.has_player_put_down(local_peer_id):
 		put_down_status_text = "Complete"
 
-	return "Round %d Put Down Slots\n%s\nGo down when all slots are filled in one turn.\nRules: no duplicate set rank, no duplicate run suit\nAll cards required: %s\nWild cards: 2s\nYour put down: %s" % [
+	return "Round %d Put Down Slots\n%s\nFill all slots and confirm Put Down in one turn.\nRules: no duplicate set rank, no duplicate run suit\nAll cards required: %s\nWild cards: 2s\nYour put down: %s" % [
 		round_num,
 		slots_text,
 		all_cards_text,
@@ -1149,7 +1162,8 @@ func _update_action_buttons_state() -> void:
 	var selected_count: int = _selected_cards.size()
 
 	if put_down_button != null:
-		put_down_button.disabled = round_interactions_blocked or not (can_put_down and selected_count > 0)
+		put_down_button.text = "Add to Draft" if put_down_draft.visible else "Draft Melds"
+		put_down_button.disabled = put_down_draft.is_confirming() or not (can_put_down and selected_count > 0)
 	if discard_selected_button != null:
 		discard_selected_button.disabled = round_interactions_blocked or not (_can_local_discard_card() and selected_count == 1)
 	if clear_selection_button != null:
@@ -1194,7 +1208,7 @@ func _can_local_select_cards() -> bool:
 	return _can_local_put_down() or _can_local_add_to_meld_state()
 
 func _can_local_discard_card() -> bool:
-	if _round_interactions_blocked():
+	if _round_interactions_blocked() or put_down_draft.is_confirming():
 		return false
 	if not _is_local_players_turn():
 		return false
@@ -1368,18 +1382,26 @@ func _on_put_down_pressed() -> void:
 	if not _can_local_put_down():
 		_update_action_buttons_state()
 		return
-	var payload: Array = _selected_cards_payload()
-	if payload.is_empty():
-		_update_action_buttons_state()
+	_prune_selected_cards()
+	var cards: Array[Card] = []
+	for card_view in _selected_cards:
+		cards.append(card_view.get_card())
+	if cards.is_empty():
 		return
+	var local_peer_id: int = Network_Manager.get_local_player_seat_id()
+	put_down_draft.add_selected(cards, GameManager.get_current_round_requirement_dict(), GameManager.get_hand_size_for_peer(local_peer_id))
+
+func _confirm_put_down_draft(groups: Array) -> void:
+	if not _can_local_put_down():
+		put_down_draft.allow_retry()
+		return
+	_update_action_buttons_state()
 	if multiplayer.is_server() or OS.has_feature("server"):
 		if Network_Manager.handler is ServerHandler:
 			var local_peer_id: int = Network_Manager.get_local_player_seat_id()
-			(Network_Manager.handler as ServerHandler).register_put_down(local_peer_id, payload)
-	else:
-		if multiplayer.multiplayer_peer != null:
-			Network_Manager.rpc_id(1, "register_put_down", payload)
-	_update_action_buttons_state()
+			(Network_Manager.handler as ServerHandler).confirm_put_down(local_peer_id, GameManager.round_number, groups)
+	elif multiplayer.multiplayer_peer != null:
+		Network_Manager.rpc_id(1, "confirm_put_down", GameManager.round_number, groups)
 
 func _on_clear_selection_pressed() -> void:
 	_clear_selected_cards()
@@ -1729,9 +1751,9 @@ func _update_claim_status_label() -> void:
 			var filled_slots: int = int(progress.get("sets_done", 0)) + int(progress.get("runs4_done", 0)) + int(progress.get("runs7_done", 0))
 			var selected_count: int = _selected_cards_payload().size()
 			if selected_count > 0:
-				claim_status_label.text = "Selected %d cards. Put down one set/run at a time." % selected_count
+				claim_status_label.text = "Selected %d cards. Draft them into Melds." % selected_count
 			else:
-				claim_status_label.text = "Fill slots %d/%d. Shift+Left click one meld (set 3+, run 4+/7+), then press Put Down. (2s are wild)" % [
+				claim_status_label.text = "Fill slots %d/%d. Shift+click cards to select them, then choose Draft Melds. (2s are wild)" % [
 					filled_slots,
 					required_slots
 				]
@@ -1969,6 +1991,8 @@ func _mark_claim_window_passed(passed_peer_id: int) -> void:
 	_update_claim_window_table()
 
 func _on_put_down_error(message: String) -> void:
+	put_down_draft.allow_retry()
+	_update_action_buttons_state()
 	var clean_message: String = message.strip_edges()
 	if clean_message.is_empty():
 		return
