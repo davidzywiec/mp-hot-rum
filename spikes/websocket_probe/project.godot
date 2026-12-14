@@ -1,0 +1,23 @@
+; Standalone WebSocket Multiplayer probe project for issue #46.
+config_version=5
+
+[application]
+
+config/name="Hot Rum WebSocket Probe"
+run/main_scene="res://probe.tscn"
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=540
+window/stretch/mode="canvas_items"
+
+[probe]
+
+server_url="wss://localhost:8443/game"
+server_port=9000
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
