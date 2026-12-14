@@ -20,7 +20,7 @@ shadow_color = Color(0, 0, 0, 0.06)
 shadow_size = 8
 shadow_offset = Vector2(0, 2)
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hand_area"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_status_card"]
 bg_color = Color(1, 1, 1, 1)
 border_width_left = 1
 border_width_top = 1
@@ -35,7 +35,7 @@ shadow_color = Color(0, 0, 0, 0.06)
 shadow_size = 8
 shadow_offset = Vector2(0, 2)
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_status_card"]
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hand_area"]
 bg_color = Color(1, 1, 1, 1)
 border_width_left = 1
 border_width_top = 1
@@ -94,8 +94,8 @@ autowrap_mode = 3
 
 [node name="ClaimWindowPanel" type="PanelContainer" parent="RoundDataContainer"]
 visible = false
-layout_mode = 1
 z_index = 120
+layout_mode = 1
 offset_left = 10.0
 offset_top = 190.0
 offset_right = 370.0
@@ -124,7 +124,6 @@ text = "Claim Window"
 
 [node name="TimerLabel" type="Label" parent="RoundDataContainer/ClaimWindowPanel/Margin/VB/Header"]
 layout_mode = 2
-text = ""
 horizontal_alignment = 2
 
 [node name="ToggleButton" type="Button" parent="RoundDataContainer/ClaimWindowPanel/Margin/VB/Header"]
@@ -141,8 +140,8 @@ size_flags_horizontal = 3
 text = "Player"
 
 [node name="StatusHeader" type="Label" parent="RoundDataContainer/ClaimWindowPanel/Margin/VB/TableHeader"]
-layout_mode = 2
 custom_minimum_size = Vector2(112, 0)
+layout_mode = 2
 text = "Status"
 horizontal_alignment = 2
 
@@ -330,6 +329,7 @@ layout_mode = 2
 
 [node name="MeldBoard" type="PanelContainer" parent="RoundDataContainer"]
 layout_mode = 1
+anchors_preset = -1
 anchor_left = 0.5
 anchor_top = 0.5
 anchor_right = 0.5
@@ -590,6 +590,7 @@ text = "Leave Match"
 
 [node name="PutDownDraftPanel" parent="." instance=ExtResource("4_put_down_draft")]
 layout_mode = 1
+anchors_preset = 13
 anchor_left = 0.5
 anchor_right = 0.5
 anchor_bottom = 1.0
