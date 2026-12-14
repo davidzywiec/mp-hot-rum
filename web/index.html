@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<meta name="theme-color" content="#f3f2ed">
+	<title>$GODOT_PROJECT_NAME — Play</title>
+	<style>
+		:root {
+			color-scheme: light;
+			font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+			background: #f3f2ed;
+			color: #25241f;
+		}
+		* { box-sizing: border-box; }
+		html, body { width: 100%; height: 100%; margin: 0; }
+		body { display: grid; place-items: center; overflow: hidden; }
+		#canvas { display: block; width: 100vw; height: 100vh; outline: none; }
+		#startup-status {
+			position: fixed;
+			inset: 0;
+			z-index: 1;
+			display: grid;
+			place-content: center;
+			gap: 1rem;
+			padding: 2rem;
+			text-align: center;
+			background: #f3f2ed;
+		}
+		#startup-status[hidden] { display: none; }
+		h1 { margin: 0; font-size: clamp(1.75rem, 5vw, 3rem); }
+		p { max-width: 34rem; margin: 0 auto; line-height: 1.5; }
+		progress { width: min(20rem, 80vw); margin: 0 auto; accent-color: #8b382d; }
+		button { justify-self: center; padding: .7rem 1.2rem; border: 0; border-radius: .4rem; background: #8b382d; color: white; font: inherit; cursor: pointer; }
+		button:focus-visible { outline: 3px solid #25241f; outline-offset: 3px; }
+	</style>
+</head>
+<body>
+	<main id="startup-status" role="status" aria-live="polite">
+		<h1>MP Hot Rum</h1>
+		<p id="startup-message">Loading the game…</p>
+		<progress id="startup-progress" aria-label="Game loading progress"></progress>
+		<div id="startup-retry" hidden>
+			<button type="button" onclick="window.location.reload()">Try again</button>
+		</div>
+	</main>
+	<canvas id="canvas" aria-label="MP Hot Rum game"></canvas>
+	<noscript>MP Hot Rum needs JavaScript and WebAssembly enabled in your browser.</noscript>
+	<script src="$GODOT_URL"></script>
+	<script>
+		const startupStatus = document.getElementById("startup-status");
+		const startupMessage = document.getElementById("startup-message");
+		const startupProgress = document.getElementById("startup-progress");
+		const startupRetry = document.getElementById("startup-retry");
+		const serverUrl = new URLSearchParams(window.location.search).get("server_url");
+		const engine = new Engine($GODOT_CONFIG);
+		const engineArgs = serverUrl ? ["--", `--server-url=${serverUrl}`] : [];
+
+		function showStartupError(message) {
+			startupMessage.textContent = message;
+			startupProgress.hidden = true;
+			startupRetry.hidden = false;
+			startupStatus.setAttribute("role", "alert");
+		}
+
+		if (!Engine.isWebGLAvailable(2)) {
+			showStartupError("This browser does not support WebGL 2, which MP Hot Rum needs to run.");
+		} else {
+			engine.startGame({
+				args: engineArgs,
+				onProgress(current, total) {
+					startupMessage.textContent = total > 0
+						? `Loading the game… ${Math.round((current / total) * 100)}%`
+						: "Loading the game…";
+					if (total > 0) {
+						startupProgress.max = total;
+						startupProgress.value = current;
+					} else {
+						startupProgress.removeAttribute("value");
+					}
+				},
+				onPrintError(message) {
+					console.error(message);
+				}
+			}).then(() => {
+				startupStatus.hidden = true;
+			}).catch((error) => {
+				console.error("MP Hot Rum failed to start:", error);
+				showStartupError("The game could not start. Refresh the page and try again.");
+			});
+		}
+	</script>
+</body>
+</html>
