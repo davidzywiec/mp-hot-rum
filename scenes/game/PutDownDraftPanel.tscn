@@ -1,0 +1,64 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/game/put_down_draft_panel.gd" id="1_draft"]
+
+[node name="PutDownDraftPanel" type="PanelContainer"]
+visible = false
+z_index = 125
+script = ExtResource("1_draft")
+
+[node name="Margin" type="MarginContainer" parent="."]
+layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 12
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 12
+
+[node name="Content" type="VBoxContainer" parent="Margin"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="Title" type="Label" parent="Margin/Content"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 20
+text = "Put Down Staging Area"
+
+[node name="Directions" type="Label" parent="Margin/Content"]
+layout_mode = 2
+text = "Select a card, then click another card to insert before it or use Move here."
+autowrap_mode = 3
+
+[node name="Scroll" type="ScrollContainer" parent="Margin/Content"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Rows" type="VBoxContainer" parent="Margin/Content/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+
+[node name="Status" type="Label" parent="Margin/Content"]
+layout_mode = 2
+autowrap_mode = 3
+
+[node name="Actions" type="HBoxContainer" parent="Margin/Content"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="AutoArrange" type="Button" parent="Margin/Content/Actions"]
+layout_mode = 2
+text = "Auto Arrange"
+
+[node name="ReturnCard" type="Button" parent="Margin/Content/Actions"]
+layout_mode = 2
+text = "Return Selected to Hand"
+
+[node name="Cancel" type="Button" parent="Margin/Content/Actions"]
+layout_mode = 2
+text = "Cancel Draft"
+
+[node name="Confirm" type="Button" parent="Margin/Content/Actions"]
+layout_mode = 2
+size_flags_horizontal = 3
+text = "Confirm Put Down"

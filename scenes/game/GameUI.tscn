@@ -1,8 +1,9 @@
-[gd_scene load_steps=7 format=3 uid="uid://ch1dgmbxltdv8"]
+[gd_scene load_steps=8 format=3 uid="uid://ch1dgmbxltdv8"]
 
 [ext_resource type="Script" uid="uid://dghdt6tbxbaex" path="res://scripts/game/game_ui.gd" id="1_kofqh"]
 [ext_resource type="Theme" uid="uid://ddgkq8lj3umuh" path="res://Themes/GameUI.tres" id="2_t5mpo"]
 [ext_resource type="PackedScene" path="res://scenes/game/CardView.tscn" id="3_claim_card"]
+[ext_resource type="PackedScene" path="res://scenes/game/PutDownDraftPanel.tscn" id="4_put_down_draft"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_round_rules"]
 bg_color = Color(1, 1, 1, 1)
@@ -242,7 +243,7 @@ text = "Debug End Game"
 
 [node name="PutDownButton" type="Button" parent="RoundDataContainer/BottomControlsBar/ActionBar"]
 layout_mode = 2
-text = "Put Down"
+text = "Draft Melds"
 
 [node name="DiscardSelectedButton" type="Button" parent="RoundDataContainer/BottomControlsBar/ActionBar"]
 layout_mode = 2
@@ -586,6 +587,16 @@ text = "Play Again"
 [node name="LeaveGameButton" type="Button" parent="RoundDataContainer/GameOverOverlay/Center/Panel/VB/Buttons"]
 layout_mode = 2
 text = "Leave Match"
+
+[node name="PutDownDraftPanel" parent="." instance=ExtResource("4_put_down_draft")]
+layout_mode = 1
+anchor_left = 0.5
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -450.0
+offset_top = 190.0
+offset_right = 450.0
+offset_bottom = -268.0
 
 [node name="PickupPrompt" type="CenterContainer" parent="."]
 visible = false
