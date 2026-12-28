@@ -2,9 +2,11 @@
 """Publish an immutable Web export and switch the site to that release."""
 
 import argparse
+import hashlib
 import json
 import mimetypes
 from pathlib import Path
+from pathlib import PurePosixPath
 import re
 import subprocess
 import tempfile
@@ -31,6 +33,25 @@ def content_type(path):
     return types.get(path.suffix.lower()) or mimetypes.guess_type(path)[0] or "application/octet-stream"
 
 
+def verify_release(bucket, prefix, required):
+    with tempfile.TemporaryDirectory() as temporary:
+        manifest_path = Path(temporary) / "manifest.json"
+        aws("s3api", "get-object", "--bucket", bucket, "--key", prefix + "release-manifest.json", str(manifest_path))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict) or not all(name in manifest for name in required):
+        raise SystemExit("Release manifest is incomplete.")
+    for name, entry in manifest.items():
+        path = PurePosixPath(name)
+        if path.is_absolute() or ".." in path.parts or not isinstance(entry, dict):
+            raise SystemExit("Release manifest contains an invalid entry.")
+        info = json.loads(aws(
+            "s3api", "head-object", "--bucket", bucket, "--key", prefix + name,
+            "--query", "{Size:ContentLength,Sha256:Metadata.sha256}", "--output", "json",
+        ))
+        if info.get("Size") != entry.get("size") or info.get("Sha256") != entry.get("sha256"):
+            raise SystemExit(f"Release object does not match its manifest: {name}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bucket", required=True)
@@ -48,8 +69,7 @@ def main():
     prefix = f"releases/{args.release}/"
     required = ("index.html", "index.js", "index.wasm", "index.pck")
     if args.activate_only:
-        for name in required:
-            aws("s3api", "head-object", "--bucket", args.bucket, "--key", prefix + name)
+        verify_release(args.bucket, prefix, required)
     else:
         directory = Path(args.directory)
         if not all((directory / name).is_file() for name in required):
@@ -60,14 +80,28 @@ def main():
         ))
         if existing.get("Contents"):
             parser.error("release already exists; choose a new ID or use --activate-only")
+        manifest = {}
         for path in sorted(directory.rglob("*")):
             if not path.is_file():
                 continue
-            key = prefix + path.relative_to(directory).as_posix()
+            name = path.relative_to(directory).as_posix()
+            if name == "release-manifest.json":
+                parser.error("export directory contains the reserved release-manifest.json name")
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            manifest[name] = {"size": path.stat().st_size, "sha256": digest}
             aws(
-                "s3", "cp", str(path), f"s3://{args.bucket}/{key}",
+                "s3", "cp", str(path), f"s3://{args.bucket}/{prefix + name}",
                 "--content-type", content_type(path),
-                "--cache-control", "public,max-age=31536000,immutable", "--only-show-errors",
+                "--cache-control", "public,max-age=31536000,immutable",
+                "--metadata", f"sha256={digest}", "--only-show-errors",
+            )
+        # A release becomes eligible for activation only after every asset uploads.
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest_path = Path(temporary) / "release-manifest.json"
+            manifest_path.write_text(json.dumps(manifest, sort_keys=True), encoding="utf-8")
+            aws(
+                "s3", "cp", str(manifest_path), f"s3://{args.bucket}/{prefix}release-manifest.json",
+                "--content-type", "application/json", "--cache-control", "no-store", "--only-show-errors",
             )
 
     game_url = json.dumps(args.game_url).replace("<", "\\u003c")

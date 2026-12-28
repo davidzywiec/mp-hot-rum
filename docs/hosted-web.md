@@ -33,7 +33,9 @@ python3 scripts/deploy/publish_web.py --bucket BUCKET_NAME --release RELEASE_ID 
 ```
 
 The publisher uploads assets under a release directory before switching the
-root launcher. The launcher supplies the game URL to the browser. Open the
+root launcher. It writes a manifest after all assets upload and checks the
+manifest and object metadata before activating an existing release. The
+launcher supplies the game URL to the browser. Open the
 `SiteUrl` stack output, join the Lobby, and start a Game. Check the browser
 network panel for a successful WebSocket upgrade to the game host.
 
