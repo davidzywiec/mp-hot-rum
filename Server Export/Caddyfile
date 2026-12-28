@@ -1,0 +1,14 @@
+{$HOTRUM_WS_HOST} {
+	@game path /game
+	handle @game {
+		reverse_proxy hotrum-server:7000
+	}
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}
