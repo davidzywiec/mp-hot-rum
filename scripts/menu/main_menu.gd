@@ -18,6 +18,10 @@ func _ready() -> void:
 	_apply_line_edit_theme_to_tree(self)
 	if not Network_Manager.last_server_address.is_empty():
 		ip_line_edit.text = Network_Manager.last_server_address
+	if not WebBuildConfig.hosted_server_url.is_empty():
+		ip_line_edit.text = WebBuildConfig.hosted_server_url
+		ip_line_edit.editable = false
+		ip_line_edit.placeholder_text = "Hosted game server"
 	if not Network_Manager.local_player_name.is_empty():
 		username_line_edit.text = Network_Manager.local_player_name
 	# Connect UI buttons to their handlers
@@ -56,7 +60,7 @@ func join_server():
 # --- Triggered when connection fails (from ClientHandler) ---
 func connection_failed():
 	if not status_label.text.contains("Lobby full"):
-		status_label.text = "❌ Error connecting."
+		status_label.text = "❌ Could not connect to the hosted game server. Please try again." if not WebBuildConfig.hosted_server_url.is_empty() else "❌ Error connecting."
 	status_label.visible = true
 
 # --- Triggered on successful connection (from ClientHandler or server peer registration) ---
