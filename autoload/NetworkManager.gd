@@ -10,6 +10,7 @@ var reconnect_token: String = ""
 var local_player_seat_id: int = -1
 var local_player_name: String = ""
 var last_server_address: String = ""
+var current_room_code: String = ""
 
 func _ready() -> void:
 	if Engine.is_editor_hint():

@@ -38,7 +38,7 @@ static func create_server_peer(max_pending_connections: int) -> MultiplayerPeer:
 		return enet_peer
 	if transport == "websocket":
 		var websocket_peer: WebSocketMultiplayerPeer = WebSocketMultiplayerPeer.new()
-		if websocket_peer.create_server(port) != OK:
+		if websocket_peer.create_server(port, OS.get_environment("HOTRUM_BIND_ADDRESS") if OS.has_environment("HOTRUM_BIND_ADDRESS") else "*") != OK:
 			return null
 		return websocket_peer
 	return null

@@ -5,6 +5,7 @@ WORKDIR /app
 # Desktop export still links against X11/font libs even when headless.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
+    python3 \
     libfontconfig1 \
     libx11-6 \
     libxext6 \
@@ -16,6 +17,7 @@ RUN apt-get update \
     libgl1 \
   && rm -rf /var/lib/apt/lists/*
 
+COPY room_gateway.py /app/room_gateway.py
 COPY ["MP Hot Rum.x86_64", "/app/server"]
 COPY ["MP Hot Rum.pck", "/app/server.pck"]
 RUN chmod +x /app/server

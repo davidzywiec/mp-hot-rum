@@ -51,9 +51,18 @@ size_flags_vertical = 3
 text = "localhost"
 placeholder_text = "Enter server address or WebSocket URL"
 
+[node name="RoomCode" type="LineEdit" parent="MainMenu/MarginContainer/VBoxContainer"]
+layout_mode = 2
+placeholder_text = "Enter room code"
+max_length = 16
+
+[node name="CreateBtn" type="Button" parent="MainMenu/MarginContainer/VBoxContainer"]
+layout_mode = 2
+text = "Create Game"
+
 [node name="JoinBtn" type="Button" parent="MainMenu/MarginContainer/VBoxContainer"]
 layout_mode = 2
-text = "Join"
+text = "Join Game"
 
 [node name="Spacer3" type="Control" parent="MainMenu/MarginContainer/VBoxContainer"]
 custom_minimum_size = Vector2(0, 25)
