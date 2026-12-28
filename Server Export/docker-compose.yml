@@ -4,5 +4,8 @@ services:
     build: .
     image: hotrum-server
     ports:
-      - "7000:7000/udp"
+      - "7000:7000/tcp"
+    environment:
+      HOTRUM_TRANSPORT: websocket
+      HOTRUM_PORT: "7000"
     restart: unless-stopped

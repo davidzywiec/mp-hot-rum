@@ -4,15 +4,11 @@
 extends Node
 class_name ClientHandler
 
-const PORT: int = 7000
-
 # Start a connection to a server at the given address
 func start(address: String):
-	var peer: ENetMultiplayerPeer = ENetMultiplayerPeer.new()
-	var error: int = peer.create_client(address, PORT)
-
-	if error != OK:
-		print("❌ Failed to connect to server. Error code:", error)
+	var peer: MultiplayerPeer = NetworkTransport.create_client_peer(address)
+	if peer == null:
+		print("❌ Failed to create client transport for %s" % address)
 		SignalManager.failed_connection.emit()
 		return
 
@@ -24,7 +20,7 @@ func start(address: String):
 	multiplayer.connection_failed.connect(_on_connection_failed)
 	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
-	print("✅ Attempting to connect to server at %s:%d..." % [address, PORT])
+	print("✅ Attempting to connect to server at %s..." % address)
 	
 	
 func _on_connection_success():

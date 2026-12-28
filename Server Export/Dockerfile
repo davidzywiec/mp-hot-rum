@@ -20,5 +20,8 @@ COPY ["MP Hot Rum.x86_64", "/app/server"]
 COPY ["MP Hot Rum.pck", "/app/server.pck"]
 RUN chmod +x /app/server
 
-EXPOSE 7000/udp
+ENV HOTRUM_TRANSPORT=websocket
+ENV HOTRUM_PORT=7000
+
+EXPOSE 7000/tcp
 ENTRYPOINT ["/app/server", "--headless", "--audio-driver", "Dummy", "--server", "--main-pack", "/app/server.pck"]
