@@ -29,6 +29,26 @@ async def watch_worker(process, port, ready):
         print(line.decode(errors="replace").rstrip(), flush=True)
 
 
+def worker_listens_on_port(pid, port):
+    """On Linux, confirm the listener belongs to this worker."""
+    try:
+        owned = set()
+        for fd in os.listdir(f"/proc/{pid}/fd"):
+            try:
+                owned.add(os.readlink(f"/proc/{pid}/fd/{fd}"))
+            except OSError:
+                continue
+        with open("/proc/net/tcp") as sockets:
+            for line in sockets:
+                fields = line.split()
+                if len(fields) > 9 and fields[3] == "0A" and fields[1].endswith(f":{port:04X}"):
+                    if f"socket:[{fields[9]}]" in owned:
+                        return True
+    except OSError:
+        pass
+    return False
+
+
 def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -90,12 +110,16 @@ async def create_room():
     ready = asyncio.Event()
     room["monitor"] = asyncio.create_task(watch_worker(process, port, ready))
     try:
-        await asyncio.wait_for(ready.wait(), 15)
-        if process.returncode is None:
-            room["last_used"] = time.monotonic()
-            return code
-    except asyncio.TimeoutError:
-        pass
+        deadline = time.monotonic() + 30
+        while process.returncode is None and time.monotonic() < deadline:
+            if ready.is_set() or worker_listens_on_port(process.pid, port):
+                room["last_used"] = time.monotonic()
+                return code
+            await asyncio.sleep(.1)
+    except asyncio.CancelledError:
+        rooms.pop(code, None)
+        await stop_worker(room)
+        raise
     rooms.pop(code, None)
     await stop_worker(room)
     return None
