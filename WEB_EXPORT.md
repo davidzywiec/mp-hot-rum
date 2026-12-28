@@ -7,6 +7,7 @@ The Web export runs the Godot client in a browser. It needs a browser with WebAs
 Install the Web export template that matches the project's Godot version, then run:
 
 ```bash
+mkdir -p "Web Export"
 godot4 --headless --path . --export-release "Web (Browser)" "Web Export/index.html"
 ```
 
