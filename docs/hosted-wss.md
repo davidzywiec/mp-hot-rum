@@ -20,10 +20,12 @@ server's host port is bound to loopback for local access.
 ## Start and verify
 
 From `Server Export`, after exporting the Linux server and copying the
-deployment files to the host, set the hostname and start the services.
+deployment files to the host, create a `.env` file alongside the Compose files
+with `HOTRUM_WS_HOST=ws.example.com`. Compose reads it on each invocation.
+Use the actual game hostname. The file can also be replaced by exporting the
+variable in each shell session.
 
 ```bash
-export HOTRUM_WS_HOST=ws.example.com
 docker compose -f docker-compose.yml -f docker-compose.hosted.yml config
 docker compose -f docker-compose.yml -f docker-compose.hosted.yml up -d --build
 docker compose -f docker-compose.yml -f docker-compose.hosted.yml logs -f
@@ -42,8 +44,13 @@ the proxy only, so use the game flow to verify the backend.
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.hosted.yml restart hotrum-server
+docker compose -f docker-compose.yml -f docker-compose.hosted.yml exec caddy caddy reload --config /etc/caddy/Caddyfile
+docker compose -f docker-compose.yml -f docker-compose.hosted.yml restart caddy
 docker compose -f docker-compose.yml -f docker-compose.hosted.yml logs --tail=100 caddy hotrum-server
 ```
+
+After changing the hostname in `.env`, recreate Caddy to load the new
+environment with `up -d --force-recreate caddy` using the same Compose files.
 
 For a replacement instance, deploy the same release and Compose files, set
 `HOTRUM_WS_HOST`, and move the Elastic IP to the replacement. Preserve the
