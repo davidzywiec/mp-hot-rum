@@ -32,6 +32,15 @@ var countdown_connection_done: bool = false
 
 func _ready() -> void:
 	theme = MORNING_DIGEST_THEME
+	if not Network_Manager.current_room_code.is_empty():
+		var room_button: Button = Button.new()
+		room_button.text = "Copy room code: " + Network_Manager.current_room_code
+		room_button.pressed.connect(func() -> void:
+			DisplayServer.clipboard_set(Network_Manager.current_room_code)
+			room_button.text = "Copied room code: " + Network_Manager.current_room_code
+		)
+		$VBC.add_child(room_button)
+		$VBC.move_child(room_button, 0)
 	_apply_card_button_theme_to_tree(self)
 	set_ui_actions(false)
 	_update_ready_button_label()

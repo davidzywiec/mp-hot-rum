@@ -1,4 +1,6 @@
 services:
+  hotrum-server:
+    entrypoint: ["python3", "/app/room_gateway.py"]
   caddy:
     image: caddy:2.11.9-alpine
     ports:

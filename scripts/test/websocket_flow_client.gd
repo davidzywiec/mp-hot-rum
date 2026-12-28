@@ -1,6 +1,8 @@
 extends Node
 
 var endpoint: String = ""
+var display_name: String = "WebSocketHost"
+var forbidden_name: String = ""
 var invalid_name: bool = false
 var connected: bool = false
 var connection_failed: bool = false
@@ -14,6 +16,10 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--endpoint="):
 			endpoint = arg.trim_prefix("--endpoint=")
+		elif arg.begins_with("--player-name="):
+			display_name = arg.trim_prefix("--player-name=")
+		elif arg.begins_with("--forbidden-name="):
+			forbidden_name = arg.trim_prefix("--forbidden-name=")
 		elif arg == "--invalid-name":
 			invalid_name = true
 	SignalManager.server_connected.connect(func() -> void: connected = true)
@@ -48,7 +54,7 @@ func _connect_and_register(token: String = "") -> bool:
 		return false
 	if connection_failed:
 		return false
-	var display_name: String = "X".repeat(33) if invalid_name else "WebSocketHost"
+	var display_name: String = "X".repeat(33) if invalid_name else display_name
 	Network_Manager.rpc_id(1, "register_player", display_name, multiplayer.get_unique_id(), token)
 	return await _wait_for(func() -> bool: return not admission.is_empty())
 
@@ -74,6 +80,11 @@ func _run() -> void:
 	if not await _wait_for(func() -> bool: return roster.size() == 2):
 		_fail("Lobby did not include the AI")
 		return
+	if not forbidden_name.is_empty():
+		for player in roster:
+			if str(player.get("name", "")) == forbidden_name:
+				_fail("Another room's player appeared in this Lobby")
+				return
 	Network_Manager.rpc_id(1, "register_countdown", peer_id, true, 1)
 	if not await _wait_for(func() -> bool: return not state.is_empty() and not hand.is_empty()):
 		_fail("Game state or private Hand missing")
