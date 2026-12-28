@@ -4,7 +4,7 @@ services:
     build: .
     image: hotrum-server
     ports:
-      - "7000:7000/tcp"
+      - "127.0.0.1:7000:7000/tcp"
     environment:
       HOTRUM_TRANSPORT: websocket
       HOTRUM_PORT: "7000"
