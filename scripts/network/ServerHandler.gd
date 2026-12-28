@@ -4,9 +4,10 @@
 extends Node
 class_name ServerHandler
 
-const PORT: int = 7000
 const MAX_CONNECTIONS: int = 6
 const MAX_PENDING_NETWORK_PEERS: int = 16
+const MAX_DISPLAY_NAME_CHARACTERS: int = 32
+const MAX_DISPLAY_NAME_UTF8_BYTES: int = 128
 const NETWORK_LOG_SETTING_PATH: String = "debug/network_logs"
 const SNAPSHOT_LOG_SETTING_PATH: String = "debug/snapshot_logs"
 const DEBUG_UI_SETTING_PATH: String = "debug/ui_debug"
@@ -34,7 +35,7 @@ func _log_err(msg: String) -> void:
 
 # Player registry and ready-tracking
 var players: Dictionary = {} # key: player_name, value: Player
-var connection_peer_to_seat: Dictionary = {} # key: connected ENet peer ID, value: stable Game seat ID
+var connection_peer_to_seat: Dictionary = {} # key: connected peer ID, value: stable Game seat ID
 var ready_players: Dictionary = {}
 var game_manager: Node = null
 var turn_flow: RefCounted = null
@@ -78,14 +79,9 @@ const GAME_SCENE_PATH: String = "res://scenes/game/MainGame.tscn"
 
 # Initializes the server and sets it as the active multiplayer peer
 func start():
-	var peer: ENetMultiplayerPeer = ENetMultiplayerPeer.new()
-
-	# Attempt to bind server on the given port with max allowed clients
-	var error: int = peer.create_server(PORT, MAX_PENDING_NETWORK_PEERS)
-
-	# Check if there was an error during setup
-	if error != OK:
-		_log_err("Failed to start server. Error code: %s" % str(error))
+	var peer: MultiplayerPeer = NetworkTransport.create_server_peer(MAX_PENDING_NETWORK_PEERS)
+	if peer == null:
+		_log_err("Failed to start server transport. Check HOTRUM_TRANSPORT and HOTRUM_PORT.")
 		return
 
 	# Set this peer as the multiplayer authority
@@ -94,7 +90,7 @@ func start():
 	multiplayer.peer_disconnected.connect(handle_peer_disconnected)
 	_bind_game_manager()
 
-	_log("Server successfully started on port %d" % PORT)
+	_log("Server successfully started on port %d" % NetworkTransport.get_configured_port())
 	_log("Connecting register_username signal to Network_Manager.register_player")
 	#SignalManager.register_username.connect(Network_Manager.register_player)
 
@@ -117,11 +113,18 @@ func _ensure_turn_flow() -> RefCounted:
 
 # Called when a new player connects to the server
 func _on_peer_connected(peer_id: int) -> void:
+	if multiplayer.get_peers().size() > MAX_PENDING_NETWORK_PEERS:
+		_log("Rejecting peer %d: connection limit reached." % peer_id)
+		multiplayer.multiplayer_peer.disconnect_peer(peer_id)
+		return
 	_log("Player connected with peer ID: %s" % str(peer_id))
 	# Defer actual registration until username is received
 
 # Called externally when the client sends their username
 func register_player(new_player_info: String, peer_id: int, reconnect_token: String = "") -> Dictionary:
+	var normalized_name: String = new_player_info.strip_edges()
+	if not _is_valid_display_name(normalized_name):
+		return {"ok": false, "reason": "Display name must be 1–32 characters without control characters"}
 	if connection_peer_to_seat.has(peer_id):
 		var connected_seat_id: int = int(connection_peer_to_seat[peer_id])
 		if players.has(connected_seat_id):
@@ -143,16 +146,27 @@ func register_player(new_player_info: String, peer_id: int, reconnect_token: Str
 	var player: Player = Player.new()
 	player.peer_id = peer_id
 	player.connection_peer_id = peer_id
-	player.name = new_player_info
+	player.name = normalized_name
 	player.reconnect_token = _generate_reconnect_token()
 	players[peer_id] = player
 	connection_peer_to_seat[peer_id] = peer_id
 	roster_order.append(peer_id)
 	human_join_order.append(peer_id)
-	_log("%s has joined the game!" % new_player_info)
-	SignalManager.player_connected.emit(new_player_info)
+	_log("%s has joined the game!" % normalized_name)
+	SignalManager.player_connected.emit(normalized_name)
 	_refresh_roster()
 	return _registration_result(player, false)
+
+func _is_valid_display_name(display_name: String) -> bool:
+	if display_name.is_empty() or display_name.length() > MAX_DISPLAY_NAME_CHARACTERS:
+		return false
+	if display_name.to_utf8_buffer().size() > MAX_DISPLAY_NAME_UTF8_BYTES:
+		return false
+	for index in range(display_name.length()):
+		var codepoint: int = display_name.unicode_at(index)
+		if codepoint < 32 or (codepoint >= 127 and codepoint <= 159):
+			return false
+	return true
 
 func _registration_result(player: Player, reconnected: bool) -> Dictionary:
 	return {

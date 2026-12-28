@@ -54,7 +54,7 @@ func join_server():
 		Network_Manager.local_player_name = username
 		Network_Manager.join_server(ip)
 	else:
-		status_label.text = "Please enter both username and IP address."
+		status_label.text = "Please enter both username and server address."
 		status_label.visible = true
 
 # --- Triggered when connection fails (from ClientHandler) ---
