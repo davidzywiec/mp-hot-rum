@@ -77,6 +77,11 @@ const MDTheme: GDScript = preload("res://scripts/ui/morning_digest_theme.gd")
 const CLAIM_WINDOW_PANEL_EXPANDED_BOTTOM: float = 370.0
 const CLAIM_WINDOW_PANEL_MINIMIZED_BOTTOM: float = 238.0
 
+var _touch_card: CardView = null
+var _touch_index: int = -1
+var _touch_start: Vector2 = Vector2.ZERO
+var _move_left: Button
+var _move_right: Button
 var _dragging_card: CardView = null
 var _drag_visual: CardView = null
 var _drag_placeholder: PanelContainer = null
@@ -110,6 +115,8 @@ func _ready() -> void:
 	theme = MORNING_DIGEST_THEME
 	_ensure_settings_menu()
 	_resolve_hand_nodes()
+	if TouchLayout.is_enabled():
+		_configure_touch_layout()
 	decline_discard_button.pressed.connect(_on_pickup_prompt_pressed.bind(false))
 	take_discard_button.pressed.connect(_on_pickup_prompt_pressed.bind(true))
 	turn_pickup_minimize_button.pressed.connect(_set_turn_pickup_minimized.bind(true))
@@ -272,7 +279,78 @@ func _render_local_hand() -> void:
 	_update_round_rules_ui()
 	_update_staged_put_down_ui()
 
+func _configure_touch_layout() -> void:
+	var touch_theme: Theme = MORNING_DIGEST_THEME.duplicate() as Theme
+	touch_theme.default_font_size = 24
+	theme = touch_theme
+	$RoundDataContainer.theme = touch_theme
+	var controls: Control = $RoundDataContainer/BottomControlsBar
+	var hand_panel: Control = $RoundDataContainer/HandAreaPanel
+	hand_panel.offset_top = -250.0
+	hand_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	controls.offset_top = -326.0
+	controls.offset_bottom = -254.0
+	var status: Control = $RoundDataContainer/ClaimStatusLabel
+	status.offset_top = -384.0
+	status.offset_bottom = -336.0
+	var staged: Control = $RoundDataContainer/StagedAreaPanel
+	staged.offset_top = -464.0
+	staged.offset_bottom = -388.0
+	var round_data: Control = $RoundDataContainer/MC
+	round_data.offset_left = -302.0
+	var draft: Control = $PutDownDraftPanel
+	draft.offset_left = -620.0
+	draft.offset_right = 620.0
+	draft.offset_top = 12.0
+	draft.offset_bottom = -270.0
+	var header: HBoxContainer = $RoundDataContainer/HandAreaPanel/ContentMargin/HandAreaVB/Header
+	_move_left = Button.new()
+	_move_right = Button.new()
+	for button in [_move_left, _move_right]:
+		header.add_child(button)
+		_style_card_button(button)
+		button.custom_minimum_size.x = 110.0
+		button.disabled = true
+	_move_left.text = "Left"
+	_move_right.text = "Right"
+	_move_left.pressed.connect(_move_selected_card.bind(-1))
+	_move_right.pressed.connect(_move_selected_card.bind(1))
+	hand_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+
+func _move_selected_card(direction: int) -> void:
+	_prune_selected_cards()
+	if _selected_cards.size() != 1 or hand_container == null:
+		return
+	var card: CardView = _selected_cards[0]
+	var destination: int = card.get_index() + direction
+	if destination < 0 or destination >= hand_container.get_child_count():
+		return
+	hand_container.move_child(card, destination)
+	_apply_hand_order_to_game_state()
+	hand_scroll.ensure_control_visible(card)
+	_update_action_buttons_state()
+
+func _input(event: InputEvent) -> void:
+	if _touch_card == null or not event is InputEventScreenTouch:
+		return
+	var touch: InputEventScreenTouch = event as InputEventScreenTouch
+	if touch.index != _touch_index or touch.pressed:
+		return
+	var card: CardView = _touch_card
+	_touch_card = null
+	_touch_index = -1
+	if is_instance_valid(card) and touch.position.distance_to(_touch_start) < 24.0:
+		_toggle_selected_card(card)
+
 func _on_card_gui_input(event: InputEvent, card_view: CardView) -> void:
+	if TouchLayout.is_enabled():
+		if event is InputEventScreenTouch:
+			var touch: InputEventScreenTouch = event as InputEventScreenTouch
+			if touch.pressed and _touch_card == null:
+				_touch_card = card_view
+				_touch_index = touch.index
+				_touch_start = card_view.get_global_transform_with_canvas() * touch.position
+		return
 	if _dragging_card != null:
 		return
 	if event is InputEventMouseButton:
@@ -1160,6 +1238,10 @@ func _update_action_buttons_state() -> void:
 	var round_interactions_blocked: bool = _round_interactions_blocked()
 	var can_put_down: bool = _can_local_put_down()
 	var selected_count: int = _selected_cards.size()
+	if _move_left != null and _move_right != null:
+		var index: int = _selected_cards[0].get_index() if selected_count == 1 else -1
+		_move_left.disabled = index <= 0
+		_move_right.disabled = index < 0 or index >= hand_container.get_child_count() - 1
 
 	if put_down_button != null:
 		put_down_button.text = "Add to Draft" if put_down_draft.visible else "Draft Melds"
@@ -1753,7 +1835,7 @@ func _update_claim_status_label() -> void:
 			if selected_count > 0:
 				claim_status_label.text = "Selected %d cards. Draft them into Melds." % selected_count
 			else:
-				claim_status_label.text = "Fill slots %d/%d. Shift+click cards to select them, then choose Draft Melds. (2s are wild)" % [
+				claim_status_label.text = ("Fill slots %d/%d. Tap cards, then choose Draft Melds. (2s are wild)" if TouchLayout.is_enabled() else "Fill slots %d/%d. Shift+click cards to select them, then choose Draft Melds. (2s are wild)") % [
 					filled_slots,
 					required_slots
 				]
@@ -1939,6 +2021,7 @@ func _style_card_button(button: Button) -> void:
 	if button == null:
 		return
 	MDTheme.apply_button(button)
+	TouchLayout.style_button(button)
 
 func _on_pile_claimed_notification(claimant_peer_id: int, card_data: Dictionary, extra_card_drawn: bool) -> void:
 	_mark_claim_window_claimed(claimant_peer_id)

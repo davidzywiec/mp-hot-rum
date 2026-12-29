@@ -118,12 +118,14 @@ func _add_row(title: String, cards: Array, run_start: int = 0) -> void:
 		button.disabled = _pending
 		button.pressed.connect(_on_card_pressed.bind(cards, card))
 		MDTheme.apply_button(button)
+		TouchLayout.style_button(button)
 		items.add_child(button)
 	var append_button: Button = Button.new()
 	append_button.text = "Move here"
 	append_button.disabled = _pending or _selected == null
 	append_button.pressed.connect(_move_selected.bind(cards, null))
 	MDTheme.apply_button(append_button)
+	TouchLayout.style_button(append_button)
 	items.add_child(append_button)
 	rows.add_child(row)
 

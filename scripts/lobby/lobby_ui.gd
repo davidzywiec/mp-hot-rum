@@ -32,6 +32,10 @@ var countdown_connection_done: bool = false
 
 func _ready() -> void:
 	theme = MORNING_DIGEST_THEME
+	if TouchLayout.is_enabled():
+		player_container.offset_bottom = -300.0
+		player_container.add_theme_constant_override("h_separation", 8)
+		player_container.add_theme_constant_override("v_separation", 8)
 	if not Network_Manager.current_room_code.is_empty():
 		var room_button: Button = Button.new()
 		room_button.text = "Copy room code: " + Network_Manager.current_room_code
@@ -114,6 +118,8 @@ func update_lobby_ui(players_data: Array) -> void:
 	for i in range(players_data.size()):
 		var player_info: Variant = players_data[i]
 		var card: PlayerCard = player_card.instantiate() as PlayerCard
+		if TouchLayout.is_enabled():
+			card.custom_minimum_size = Vector2(300, 115)
 		player_container.add_child(card)
 		card.set_username(str(player_info.name))
 		card.set_ready(player_info.ready)
@@ -258,6 +264,7 @@ func _style_card_button(button: Button) -> void:
 	if button == null:
 		return
 	MDTheme.apply_button(button, 13)
+	TouchLayout.style_button(button)
 
 func _update_ready_button_label() -> void:
 	if ready_btn == null:
