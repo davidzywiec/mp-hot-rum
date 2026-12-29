@@ -36,6 +36,12 @@ def selection_pixels(page):
                if r < 145 and 100 < g < 205 and b > 225)
 
 
+def meld_viewer_visible(page):
+    image = Image.open(BytesIO(page.screenshot(scale="css"))).convert("RGB")
+    return sum(1 for r, g, b in image.crop((95, 10, 280, 55)).getdata()
+               if r < 120 and g < 120 and b < 120) > 100
+
+
 def main():
     handler = functools.partial(QuietHandler, directory=str(ROOT / "Web Export"))
     server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -112,6 +118,18 @@ def main():
                 host.wait_for_timeout(1000)
                 host.touchscreen.tap(422, 334)
                 host.wait_for_timeout(9000)
+                # The player without a pickup prompt can inspect the Meld Viewer.
+                viewer_page = None
+                for page in (host, guest):
+                    page.touchscreen.tap(510, 129)
+                    page.wait_for_timeout(500)
+                    if meld_viewer_visible(page):
+                        viewer_page = page
+                        break
+                assert viewer_page is not None, "View Melds did not open"
+                viewer_page.touchscreen.tap(700, 30)
+                viewer_page.wait_for_timeout(500)
+                assert not meld_viewer_visible(viewer_page), "Back to Game did not close viewer"
                 # The current player can pick up the discard without a Claim Window.
                 for page in (host, guest):
                     page.touchscreen.tap(480, 225)
