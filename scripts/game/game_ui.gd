@@ -91,6 +91,13 @@ var _put_down_error_text: String = ""
 var _put_down_error_until_msec: int = 0
 var _displayed_melds: Array[Dictionary] = []
 var _meld_add_buttons: Array[Button] = []
+var _viewer_add_buttons: Array[Button] = []
+var _meld_viewer: ColorRect
+var _meld_viewer_rows: VBoxContainer
+var _meld_viewer_empty: Label
+var _meld_viewer_back: Button
+var _view_melds_button: Button
+var _meld_viewer_revision: int = 0
 var _score_sheet_popup: AcceptDialog = null
 var _score_sheet_title_label: Label = null
 var _score_sheet_leader_bar: HBoxContainer = null
@@ -115,6 +122,7 @@ func _ready() -> void:
 	theme = MORNING_DIGEST_THEME
 	_ensure_settings_menu()
 	_resolve_hand_nodes()
+	_ensure_meld_viewer()
 	if TouchLayout.is_enabled():
 		_configure_touch_layout()
 	decline_discard_button.pressed.connect(_on_pickup_prompt_pressed.bind(false))
@@ -331,6 +339,22 @@ func _move_selected_card(direction: int) -> void:
 	_update_action_buttons_state()
 
 func _input(event: InputEvent) -> void:
+	if _meld_viewer != null and _meld_viewer.visible and event is InputEventKey:
+		var key: InputEventKey = event as InputEventKey
+		if key.pressed and not key.echo and key.keycode == KEY_ESCAPE:
+			_close_meld_viewer()
+			get_viewport().set_input_as_handled()
+			return
+		if key.pressed and key.keycode == KEY_TAB:
+			var controls: Array[Button] = [_meld_viewer_back]
+			for button in _viewer_add_buttons:
+				if button.visible and not button.disabled:
+					controls.append(button)
+			var index: int = controls.find(get_viewport().gui_get_focus_owner())
+			var direction: int = -1 if key.shift_pressed else 1
+			controls[posmod(index + direction, controls.size())].grab_focus()
+			get_viewport().set_input_as_handled()
+			return
 	if _touch_card == null or not event is InputEventScreenTouch:
 		return
 	var touch: InputEventScreenTouch = event as InputEventScreenTouch
@@ -381,6 +405,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	var key_event: InputEventKey = event as InputEventKey
 	if key_event.keycode != KEY_ESCAPE or not key_event.pressed or key_event.echo:
+		return
+	if _meld_viewer != null and _meld_viewer.visible:
+		_close_meld_viewer()
+		get_viewport().set_input_as_handled()
 		return
 	if settings_overlay == null:
 		return
@@ -1086,6 +1114,8 @@ func _update_game_over_overlay() -> void:
 	if game_over_overlay == null:
 		return
 	var is_game_over: bool = GameManager.game_over
+	if is_game_over:
+		_close_meld_viewer()
 	game_over_overlay.visible = is_game_over
 	if not is_game_over:
 		if play_again_game_button != null:
@@ -1118,6 +1148,8 @@ func _update_round_summary_overlay() -> void:
 	if round_summary_overlay == null or round_summary_rows == null:
 		return
 	var should_show: bool = GameManager.round_summary_pending and not GameManager.game_over
+	if should_show:
+		_close_meld_viewer()
 	round_summary_overlay.visible = should_show
 	if not should_show:
 		_round_summary_signature = ""
@@ -1345,6 +1377,8 @@ func _update_pickup_prompt() -> void:
 	take_discard_button.disabled = offered_card == null
 	turn_pickup_minimize_button.visible = not is_claim_offer
 	pickup_prompt.show()
+	if _meld_viewer != null and _meld_viewer.visible:
+		_close_meld_viewer()
 	if opening and is_claim_offer:
 		for popup in [claim_popup, put_down_error_popup, _round_rules_popup, _score_sheet_popup]:
 			if popup != null and popup.visible:
@@ -1728,9 +1762,11 @@ func _refresh_meld_board() -> void:
 	meld_board_scroll.visible = not melds.is_empty()
 	for meld_data in melds:
 		_add_meld_board_row(meld_data)
+	if _meld_viewer != null and _meld_viewer.visible:
+		_refresh_meld_viewer()
 	_update_meld_add_buttons()
 
-func _add_meld_board_row(meld_data: Dictionary) -> void:
+func _add_meld_board_row(meld_data: Dictionary, in_viewer: bool = false) -> void:
 	var panel: PanelContainer = PanelContainer.new()
 	MDTheme.apply_panel_container(panel)
 	var content: VBoxContainer = VBoxContainer.new()
@@ -1741,16 +1777,24 @@ func _add_meld_board_row(meld_data: Dictionary) -> void:
 
 	var owner: Label = Label.new()
 	owner.text = "%s · %s" % [meld_data["owner_name"], _meld_type_text(meld_data)]
+	if in_viewer:
+		owner.add_theme_font_size_override("font_size", 28)
 	owner.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	owner.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(owner)
 
 	var add_button: Button = Button.new()
+	add_button.name = "AddSelectedButton"
+	add_button.set_meta("meld_id", int(meld_data["meld_id"]))
 	add_button.text = "Add Selected"
 	add_button.pressed.connect(_on_add_selected_to_meld_pressed.bind(int(meld_data["meld_id"])))
 	_style_card_button(add_button)
 	header.add_child(add_button)
-	_meld_add_buttons.append(add_button)
+	if in_viewer:
+		_viewer_add_buttons.append(add_button)
+		add_button.pressed.connect(_close_meld_viewer)
+	else:
+		_meld_add_buttons.append(add_button)
 
 	var cards: HFlowContainer = HFlowContainer.new()
 	cards.add_theme_constant_override("h_separation", 4)
@@ -1764,9 +1808,12 @@ func _add_meld_board_row(meld_data: Dictionary) -> void:
 			var card_view: CardView = CARD_VIEW_SCENE.instantiate() as CardView
 			card_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			card_view.set_card(Card.from_dict(raw_card))
-			card_view.apply_scale_ratio(MELD_CARD_SCALE)
+			card_view.apply_scale_ratio(1.0 if in_viewer else MELD_CARD_SCALE)
 			cards.add_child(card_view)
-	meld_board_rows.add_child(panel)
+	if in_viewer:
+		_meld_viewer_rows.add_child(panel)
+	else:
+		meld_board_rows.add_child(panel)
 
 func _meld_type_text(meld_data: Dictionary) -> String:
 	var group_type: String = str(meld_data.get("group_type", ""))
@@ -1782,9 +1829,10 @@ func _meld_type_text(meld_data: Dictionary) -> String:
 
 func _update_meld_add_buttons() -> void:
 	var can_add: bool = _can_local_add_to_meld_state()
-	for button in _meld_add_buttons:
+	for button in _meld_add_buttons + _viewer_add_buttons:
 		button.visible = can_add
 		button.disabled = not can_add or _selected_cards.size() != 1
+	_update_meld_viewer_focus()
 
 func _on_add_selected_to_meld_pressed(meld_id: int) -> void:
 	if not _can_local_add_to_meld_state():
@@ -2074,6 +2122,7 @@ func _mark_claim_window_passed(passed_peer_id: int) -> void:
 	_update_claim_window_table()
 
 func _on_put_down_error(message: String) -> void:
+	_close_meld_viewer()
 	put_down_draft.allow_retry()
 	_update_action_buttons_state()
 	var clean_message: String = message.strip_edges()
@@ -2191,3 +2240,132 @@ func _debug_turn_state(context: String) -> void:
 		str(has_put_down),
 		str(multiplayer.is_server() or OS.has_feature("server"))
 	])
+
+
+func _ensure_meld_viewer() -> void:
+	_view_melds_button = $RoundDataContainer/MeldBoard/Margin/Content/Header/ViewMeldsButton
+	_style_card_button(_view_melds_button)
+	_view_melds_button.pressed.connect(_open_meld_viewer)
+
+	_meld_viewer = ColorRect.new()
+	_meld_viewer.name = "MeldViewer"
+	_meld_viewer.color = MDTheme.BG_PAGE
+	_meld_viewer.z_index = 200
+	add_child(_meld_viewer)
+	_meld_viewer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_meld_viewer.hide()
+
+	var content: VBoxContainer = VBoxContainer.new()
+	content.name = "Content"
+	_meld_viewer.add_child(content)
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.offset_left = 24
+	content.offset_top = 16
+	content.offset_right = -24
+	content.offset_bottom = -16
+	content.add_theme_constant_override("separation", 12)
+
+	var header: HBoxContainer = HBoxContainer.new()
+	header.name = "Header"
+	content.add_child(header)
+	var title: Label = Label.new()
+	title.text = "Meld Viewer"
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_font_size_override("font_size", 32)
+	header.add_child(title)
+	_meld_viewer_back = Button.new()
+	_meld_viewer_back.name = "BackButton"
+	_meld_viewer_back.text = "Back to Game"
+	_style_card_button(_meld_viewer_back)
+	_meld_viewer_back.pressed.connect(_close_meld_viewer)
+	header.add_child(_meld_viewer_back)
+
+	_meld_viewer_empty = Label.new()
+	_meld_viewer_empty.text = "No melds are down yet."
+	_meld_viewer_empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_meld_viewer_empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_meld_viewer_empty.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(_meld_viewer_empty)
+
+	var scroll: ScrollContainer = ScrollContainer.new()
+	scroll.name = "Scroll"
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	content.add_child(scroll)
+	_meld_viewer_rows = VBoxContainer.new()
+	_meld_viewer_rows.name = "Rows"
+	_meld_viewer_rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_meld_viewer_rows.add_theme_constant_override("separation", 12)
+	scroll.add_child(_meld_viewer_rows)
+
+
+func _open_meld_viewer() -> void:
+	if _round_interactions_blocked() or pickup_prompt.visible:
+		return
+	_refresh_meld_viewer()
+	_meld_viewer.show()
+	_meld_viewer_back.grab_focus()
+
+
+func _update_meld_viewer_focus() -> void:
+	if _meld_viewer_back == null:
+		return
+	var controls: Array[Button] = [_meld_viewer_back]
+	for button in _viewer_add_buttons:
+		if button.visible and not button.disabled:
+			controls.append(button)
+	for index in controls.size():
+		var button: Button = controls[index]
+		var next: Button = controls[(index + 1) % controls.size()]
+		var previous: Button = controls[posmod(index - 1, controls.size())]
+		button.focus_next = button.get_path_to(next)
+		button.focus_previous = button.get_path_to(previous)
+		button.focus_neighbor_left = button.get_path_to(previous)
+		button.focus_neighbor_right = button.get_path_to(next)
+		button.focus_neighbor_top = button.get_path_to(previous)
+		button.focus_neighbor_bottom = button.get_path_to(next)
+
+
+func _close_meld_viewer() -> void:
+	if _meld_viewer == null or not _meld_viewer.visible:
+		return
+	_meld_viewer.hide()
+	if _view_melds_button.is_visible_in_tree():
+		_view_melds_button.grab_focus()
+
+
+func _refresh_meld_viewer() -> void:
+	_meld_viewer_revision += 1
+	var scroll: ScrollContainer = _meld_viewer_rows.get_parent() as ScrollContainer
+	var scroll_position: int = scroll.scroll_vertical
+	var focused_meld_id: int = -1
+	if _meld_viewer.visible:
+		var focused: Control = get_viewport().gui_get_focus_owner()
+		if focused != null and _viewer_add_buttons.has(focused):
+			focused_meld_id = int(focused.get_meta("meld_id", -1))
+	_viewer_add_buttons.clear()
+	for row in _meld_viewer_rows.get_children():
+		_meld_viewer_rows.remove_child(row)
+		row.queue_free()
+	_meld_viewer_empty.visible = _displayed_melds.is_empty()
+	(_meld_viewer_rows.get_parent() as ScrollContainer).visible = not _displayed_melds.is_empty()
+	for meld_data in _displayed_melds:
+		_add_meld_board_row(meld_data, true)
+	_update_meld_add_buttons()
+	if _meld_viewer.visible:
+		_restore_meld_viewer_scroll(scroll_position, focused_meld_id, _meld_viewer_revision)
+
+
+func _restore_meld_viewer_scroll(position: int, focused_meld_id: int, revision: int) -> void:
+	await get_tree().process_frame
+	if not _meld_viewer.visible or revision != _meld_viewer_revision:
+		return
+	if focused_meld_id >= 0:
+		var focus_target: Button = _meld_viewer_back
+		for button in _viewer_add_buttons:
+			if int(button.get_meta("meld_id", -1)) == focused_meld_id and button.visible and not button.disabled:
+				focus_target = button
+				break
+		focus_target.grab_focus()
+	(_meld_viewer_rows.get_parent() as ScrollContainer).scroll_vertical = position

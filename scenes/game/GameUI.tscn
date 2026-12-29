@@ -351,10 +351,18 @@ theme_override_constants/margin_bottom = 10
 layout_mode = 2
 theme_override_constants/separation = 6
 
-[node name="Title" type="Label" parent="RoundDataContainer/MeldBoard/Margin/Content"]
+[node name="Header" type="HBoxContainer" parent="RoundDataContainer/MeldBoard/Margin/Content"]
 layout_mode = 2
+
+[node name="Title" type="Label" parent="RoundDataContainer/MeldBoard/Margin/Content/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
 text = "Meld Board"
+
+[node name="ViewMeldsButton" type="Button" parent="RoundDataContainer/MeldBoard/Margin/Content/Header"]
+layout_mode = 2
+text = "View Melds"
 
 [node name="Empty" type="Label" parent="RoundDataContainer/MeldBoard/Margin/Content"]
 layout_mode = 2
