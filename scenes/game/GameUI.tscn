@@ -97,17 +97,17 @@ visible = false
 z_index = 120
 layout_mode = 1
 offset_left = 10.0
-offset_top = 190.0
-offset_right = 370.0
-offset_bottom = 370.0
+offset_top = 10.0
+offset_right = 310.0
+offset_bottom = 130.0
 theme_override_styles/panel = SubResource("StyleBoxFlat_status_card")
 
 [node name="Margin" type="MarginContainer" parent="RoundDataContainer/ClaimWindowPanel"]
 layout_mode = 2
-theme_override_constants/margin_left = 14
-theme_override_constants/margin_top = 12
-theme_override_constants/margin_right = 14
-theme_override_constants/margin_bottom = 12
+theme_override_constants/margin_left = 10
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 10
+theme_override_constants/margin_bottom = 8
 
 [node name="VB" type="VBoxContainer" parent="RoundDataContainer/ClaimWindowPanel/Margin"]
 layout_mode = 2
@@ -360,10 +360,6 @@ size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 18
 text = "Meld Board"
 
-[node name="ViewMeldsButton" type="Button" parent="RoundDataContainer/MeldBoard/Margin/Content/Header"]
-layout_mode = 2
-text = "View Melds"
-
 [node name="Empty" type="Label" parent="RoundDataContainer/MeldBoard/Margin/Content"]
 layout_mode = 2
 size_flags_vertical = 3
@@ -391,7 +387,7 @@ anchor_right = 1.0
 offset_left = -232.0
 offset_top = 12.0
 offset_right = -12.0
-offset_bottom = 340.0
+offset_bottom = 390.0
 grow_horizontal = 0
 grow_vertical = 0
 theme = ExtResource("2_t5mpo")
@@ -452,6 +448,10 @@ text = "[color=#8C8C8E][font_size=12][b]CURRENT TURN[/b][/font_size][/color]
 scroll_active = false
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="ViewMeldsButton" type="Button" parent="RoundDataContainer/MC/VBCRoundData"]
+layout_mode = 2
+text = "View Melds"
 
 [node name="RoundSummaryOverlay" type="ColorRect" parent="RoundDataContainer"]
 visible = false
