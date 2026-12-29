@@ -34,6 +34,7 @@ func _on_connection_failed():
 
 func _on_server_disconnected():
 	print("🔌 Disconnected from server.")
+	SignalManager.server_disconnected.emit()
 	SignalManager.failed_connection.emit()
 
 func broadcast_ready_flag(peer_id: int, ready_status: bool):

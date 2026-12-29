@@ -59,7 +59,8 @@ func apply_scale_ratio(scale_ratio: float) -> void:
 	margin_container.add_theme_constant_override("margin_top", vertical_margin)
 	margin_container.add_theme_constant_override("margin_bottom", vertical_margin)
 
-	var corner_size: int = maxi(7, int(round(BASE_CORNER_FONT_SIZE * safe_scale)))
+	var base_corner: int = 24 if TouchLayout.is_enabled() else BASE_CORNER_FONT_SIZE
+	var corner_size: int = maxi(7, int(round(base_corner * safe_scale)))
 	var center_size: int = maxi(12, int(round(BASE_CENTER_FONT_SIZE * safe_scale)))
 	rank_top_label.add_theme_font_size_override("font_size", corner_size)
 	suit_top_label.add_theme_font_size_override("font_size", corner_size)

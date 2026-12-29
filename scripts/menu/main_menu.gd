@@ -45,7 +45,14 @@ func _ready() -> void:
 
 	# Initialize status label to be hidden and empty
 	status_label.text = ""
-	status_label.visible = false
+	status_label.visible = not Network_Manager.reconnect_token.is_empty()
+	if status_label.visible:
+		status_label.text = "Connection lost. Join your room again to reconnect."
+	if TouchLayout.is_enabled():
+		status_label.anchor_top = 0.0
+		status_label.anchor_bottom = 0.0
+		status_label.offset_top = 430.0
+		status_label.offset_bottom = 500.0
 	status_label.add_theme_color_override("font_color", MDTheme.TEXT_PRIMARY)
 	status_label.add_theme_font_size_override("font_size", 18)
 
@@ -198,6 +205,7 @@ func _style_card_button(button: Button) -> void:
 	if button == null:
 		return
 	MDTheme.apply_button(button, 18)
+	TouchLayout.style_button(button)
 
 func _apply_line_edit_theme_to_tree(root: Node) -> void:
 	if root == null:
@@ -212,3 +220,4 @@ func _style_line_edit(line_edit: LineEdit) -> void:
 		return
 	MDTheme.apply_line_edit(line_edit, 20)
 	line_edit.custom_minimum_size = Vector2(maxf(line_edit.custom_minimum_size.x, 320.0), 44.0)
+	TouchLayout.style_menu_input(line_edit)

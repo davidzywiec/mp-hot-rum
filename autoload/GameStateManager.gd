@@ -37,6 +37,11 @@ func _ready():
 		SignalManager.server_disconnected.connect(_on_server_disconnected)
 
 func _on_server_disconnected() -> void:
+	var scene: Node = get_tree().current_scene
+	if scene == null or scene.scene_file_path not in [
+		"res://scenes/game/MainGame.tscn", "res://scenes/lobby/lobby_ui.tscn"
+	]:
+		return
 	if not Network_Manager.reconnect_token.is_empty():
 		get_tree().call_deferred("change_scene_to_file", MAIN_MENU_SCENE_PATH)
 
