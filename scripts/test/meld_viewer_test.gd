@@ -22,7 +22,7 @@ func _ready() -> void:
 		_fail("Hand selection failed")
 		return
 
-	var open_button: Button = game_ui.get_node("RoundDataContainer/MeldBoard/Margin/Content/Header/ViewMeldsButton") as Button
+	var open_button: Button = game_ui.get_node("RoundDataContainer/MC/VBCRoundData/ViewMeldsButton") as Button
 	open_button.pressed.emit()
 	var viewer: Control = game_ui.get_node("MeldViewer") as Control
 	if not viewer.visible or not viewer.get_node("Content").visible:
@@ -102,6 +102,16 @@ func _ready() -> void:
 	await get_tree().process_frame
 	if viewer.visible or not prompt.visible or not (game_ui.get_node("PickupPrompt/Panel/Margin/Content/Actions/TakeDiscardButton") as Button).visible:
 		_fail("Claim offer did not take priority")
+		return
+	var claim_panel: Control = game_ui.get_node("RoundDataContainer/ClaimWindowPanel") as Control
+	var toggle: Button = claim_panel.get_node("Margin/VB/Header/ToggleButton") as Button
+	if not claim_panel.visible or claim_panel.position.distance_to(Vector2(10, 10)) > 1:
+		_fail("Claim Window is not at the top left")
+		return
+	toggle.pressed.emit()
+	await get_tree().process_frame
+	if (claim_panel.get_node("Margin/VB/Rows") as Control).visible:
+		_fail("Claim Window did not minimize")
 		return
 	GameManager.claim_window_active = false
 	GameManager.discard_pile.clear()

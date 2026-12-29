@@ -1,7 +1,6 @@
 # Meld Viewer checks
 
-Select a Hand card during an eligible turn, then choose **View Melds** on
-the Meld Board. The viewer shows public Melds with their owner and type.
+Select a Hand card during an eligible turn, then choose **View Melds** below the Menu button in the right-hand game status panel. The viewer shows public Melds with their owner and type.
 Choose **Back to Game** or press Escape to return to the same selection.
 On an eligible turn, **Add Selected** submits the selected card through the
 existing Add to Existing Melds action. Server validation still applies.

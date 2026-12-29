@@ -121,7 +121,7 @@ def main():
                 # The player without a pickup prompt can inspect the Meld Viewer.
                 viewer_page = None
                 for page in (host, guest):
-                    page.touchscreen.tap(510, 129)
+                    page.touchscreen.tap(680, 70)
                     page.wait_for_timeout(500)
                     if meld_viewer_visible(page):
                         viewer_page = page

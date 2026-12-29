@@ -74,8 +74,8 @@ const MAIN_MENU_SCENE_PATH: String = "res://scenes/menu/main_menu.tscn"
 const DEBUG_UI_SETTING_PATH: String = "debug/ui_debug"
 const MORNING_DIGEST_THEME: Theme = preload("res://Themes/GameUI.tres")
 const MDTheme: GDScript = preload("res://scripts/ui/morning_digest_theme.gd")
-const CLAIM_WINDOW_PANEL_EXPANDED_BOTTOM: float = 370.0
-const CLAIM_WINDOW_PANEL_MINIMIZED_BOTTOM: float = 238.0
+const CLAIM_WINDOW_PANEL_EXPANDED_BOTTOM: float = 130.0
+const CLAIM_WINDOW_PANEL_MINIMIZED_BOTTOM: float = 60.0
 
 var _touch_card: CardView = null
 var _touch_index: int = -1
@@ -167,6 +167,12 @@ func _ready() -> void:
 	_update_game_over_overlay()
 	_update_debug_controls_visibility()
 	_apply_card_button_theme_to_tree(self)
+	_view_melds_button.add_theme_stylebox_override("normal", MDTheme.make_button_style(MDTheme.ACCENT_BLUE_BG, MDTheme.ACCENT_BLUE))
+	if claim_window_toggle_button != null:
+		claim_window_toggle_button.custom_minimum_size.y = 44 if TouchLayout.is_enabled() else 0
+		claim_window_toggle_button.add_theme_font_size_override("font_size", 18 if TouchLayout.is_enabled() else 13)
+	var claim_title: Label = get_node("RoundDataContainer/ClaimWindowPanel/Margin/VB/Header/TitleLabel") as Label
+	claim_title.add_theme_font_size_override("font_size", 20 if TouchLayout.is_enabled() else 16)
 	_debug_turn_state("ready")
 	SignalManager.round_updated.connect(update_round_ui)
 	Game_State_Manager.game_state_updated.connect(_on_game_state_updated)
@@ -427,14 +433,8 @@ func _ensure_settings_menu() -> void:
 	if round_data_container == null:
 		push_error("Settings menu button requires RoundDataContainer/MC/VBCRoundData.")
 		return
-	var settings_button_top_spacer: Control = Control.new()
-	settings_button_top_spacer.name = "SettingsButtonTopSpacer"
-	settings_button_top_spacer.custom_minimum_size.y = 164.0
-	settings_button_top_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	round_data_container.add_child(settings_button_top_spacer)
 	round_data_container.add_child(settings_button)
-	round_data_container.move_child(settings_button_top_spacer, 0)
-	round_data_container.move_child(settings_button, 1)
+	round_data_container.move_child(settings_button, 0)
 	MDTheme.apply_button(settings_button, 18)
 
 	settings_overlay = ColorRect.new()
@@ -2007,7 +2007,7 @@ func _build_claim_status_row(player_name: String, status: String) -> HBoxContain
 
 func _style_claim_table_label(label: Label, color: Color) -> void:
 	label.add_theme_color_override("font_color", color)
-	label.add_theme_font_size_override("font_size", 13)
+	label.add_theme_font_size_override("font_size", 17 if TouchLayout.is_enabled() else 13)
 
 func _claim_status_color(status: String) -> Color:
 	if status == GameManager.CLAIM_STATUS_CLAIMED:
@@ -2243,7 +2243,9 @@ func _debug_turn_state(context: String) -> void:
 
 
 func _ensure_meld_viewer() -> void:
-	_view_melds_button = $RoundDataContainer/MeldBoard/Margin/Content/Header/ViewMeldsButton
+	_view_melds_button = $RoundDataContainer/MC/VBCRoundData/ViewMeldsButton
+	var status_controls: VBoxContainer = _view_melds_button.get_parent() as VBoxContainer
+	status_controls.move_child(_view_melds_button, 1)
 	_style_card_button(_view_melds_button)
 	_view_melds_button.pressed.connect(_open_meld_viewer)
 
